@@ -1,6 +1,6 @@
 import homeJson from "@/features/home/data/home.json";
 import { apiRequest } from "@/shared/services/api/httpClient";
-import { getYouTubeThumbnail } from "@/shared/services/api/recipeVideo";
+import { extractYouTubeVideoId, getYouTubeThumbnail } from "@/shared/services/api/recipeVideo";
 import type { HomeData } from "@/features/home/types/home";
 
 type ApiRecipeItem = {
@@ -58,11 +58,13 @@ type RecipeDetailResponse = {
     content?: string | null;
     thumbnail_url?: string | null;
     youtube_url?: string | null;
+    youtube_video_id?: string | null;
     preparation_time?: number | null;
     cooking_time?: number | null;
     servings?: number | null;
     difficulty?: string | null;
     origin?: string | null;
+    total_views?: number | string | null;
     category_name?: string | null;
     tags?: Array<{ id: string; name: string; slug: string }>;
     instructions?: Array<{
@@ -136,11 +138,16 @@ export type RecipeDetailItem = {
   nutrition: RecipeNutrition[];
   image: string;
   youtubeUrl?: string;
+  youtubeVideoId?: string;
   category: string;
   cuisine: string;
   diet: string;
   tags: string[];
   time?: string;
+  prepTimeMinutes?: number | null;
+  cookTimeMinutes?: number | null;
+  totalTimeMinutes?: number | null;
+  totalViews?: number;
   difficulty?: string;
   servings?: number;
   relatedRecipes: Array<{
@@ -226,8 +233,19 @@ function mapRecipeMeta(item: {
   servings?: number | null;
   difficulty?: string | null;
 }) {
-  const totalMinutes = (item.preparation_time ?? 0) + (item.cooking_time ?? 0);
-  const time = formatRecipeTime(totalMinutes);
+  const prepTimeMinutes =
+    item.preparation_time != null && Number.isFinite(Number(item.preparation_time))
+      ? Number(item.preparation_time)
+      : null;
+  const cookTimeMinutes =
+    item.cooking_time != null && Number.isFinite(Number(item.cooking_time))
+      ? Number(item.cooking_time)
+      : null;
+  const totalTimeMinutes =
+    prepTimeMinutes != null || cookTimeMinutes != null
+      ? Number(prepTimeMinutes || 0) + Number(cookTimeMinutes || 0)
+      : null;
+  const time = formatRecipeTime(totalTimeMinutes ?? 0);
   const servings =
     item.servings != null && Number.isFinite(Number(item.servings)) && Number(item.servings) > 0
       ? Number(item.servings)
@@ -235,6 +253,9 @@ function mapRecipeMeta(item: {
 
   return {
     time: time || undefined,
+    prepTimeMinutes,
+    cookTimeMinutes,
+    totalTimeMinutes,
     difficulty: item.difficulty?.trim() || undefined,
     servings,
   };
@@ -537,6 +558,11 @@ function mapDetailFromPayload(payload: NonNullable<RecipeDetailResponse["item"]>
       getYouTubeThumbnail(payload.youtube_url) ||
       "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80",
     youtubeUrl: payload.youtube_url ?? undefined,
+    youtubeVideoId:
+      payload.youtube_video_id?.trim() ||
+      extractYouTubeVideoId(payload.youtube_url) ||
+      undefined,
+    totalViews: Number(payload.total_views ?? 0) || 0,
     category: payload.category_name?.trim() || "Recipes",
     cuisine: payload.origin?.trim() || "Asian Spices",
     diet: payload.category_name?.trim() || "",
@@ -582,6 +608,8 @@ export async function getRecipeDetailById(id: string): Promise<RecipeDetailItem 
       getYouTubeThumbnail(summary.youtube_url) ||
       "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80",
     youtubeUrl: summary.youtube_url ?? undefined,
+    youtubeVideoId: extractYouTubeVideoId(summary.youtube_url) || undefined,
+    totalViews: 0,
     category: summary.category_name?.trim() || "Recipes",
     cuisine: "Asian Spices",
     diet: summary.category_name?.trim() || "",

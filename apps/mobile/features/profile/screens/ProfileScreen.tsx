@@ -2,6 +2,11 @@ import AppHeader from "@/shared/components/AppHeader";
 import ProfileMenuItem from "@/features/profile/components/ProfileMenuItem";
 import ProfileMenuSection from "@/features/profile/components/ProfileMenuSection";
 import ProfileStatCard from "@/features/profile/components/ProfileStatCard";
+import SubmittedRecipeCard from "@/features/recipes/components/SubmittedRecipeCard";
+import UploadReelModal from "@/features/reels/components/UploadReelModal";
+import { uploadReel } from "@/features/reels/services/reelService";
+import { getUserSubmittedRecipes } from "@/features/recipes/services/userRecipeService";
+import type { UserRecipeSubmission } from "@/features/recipes/types/userRecipe";
 import { useCart } from "@/features/cart/contexts/CartContext";
 import { useWishlist } from "@/features/wishlist/contexts/WishlistContext";
 import { logout } from "@/features/auth/services/authService";
@@ -16,10 +21,11 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  DeviceEventEmitter,
   Linking,
   ScrollView,
   Text,
@@ -79,20 +85,24 @@ export default function ProfileScreen() {
   const [reviewCount, setReviewCount] = useState(0);
   const [orderCount, setOrderCount] = useState(0);
   const [addressCount, setAddressCount] = useState(0);
+  const [submittedRecipes, setSubmittedRecipes] = useState<UserRecipeSubmission[]>([]);
+  const [uploadVisible, setUploadVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const loadProfile = useCallback(async () => {
     const profile = await getProfileData();
-    const [ordersCount, addressesCount] = await Promise.all([
+    const [ordersCount, addressesCount, userRecipes] = await Promise.all([
       safeCount(getOrders()),
       safeCount(getAddresses()),
+      getUserSubmittedRecipes().catch(() => []),
     ]);
 
     setUser(profile.user);
     setReviewCount(profile.reviewCount);
     setOrderCount(ordersCount);
     setAddressCount(addressesCount);
+    setSubmittedRecipes(userRecipes);
     setErrorMessage(null);
   }, []);
 
@@ -107,6 +117,18 @@ export default function ProfileScreen() {
         .finally(() => setLoading(false));
     }, [loadProfile])
   );
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener("user_recipe_submitted", () => {
+      loadProfile().catch(console.error);
+    });
+    return () => sub.remove();
+  }, [loadProfile]);
+
+  const handleUploadRecipe = async (input: Parameters<typeof uploadReel>[0]) => {
+    await uploadReel(input);
+    await loadProfile();
+  };
 
   const handleLogout = async () => {
     if (loggingOut) return;
@@ -177,7 +199,7 @@ export default function ProfileScreen() {
         <ProfileHeaderInfo user={user} />
       </AppHeader>
 
-      <View className="flex-row px-4 -mt-7 mb-4 gap-3 z-10">
+      <View className="flex-row px-4 -mt-7 mb-4 gap-2 z-10">
         <ProfileStatCard
           value={orderCount}
           label="Orders"
@@ -187,6 +209,11 @@ export default function ProfileScreen() {
           value={wishlistItems.length}
           label="Wishlist"
           onPress={() => router.push("/wishlist")}
+        />
+        <ProfileStatCard
+          value={submittedRecipes.length}
+          label="Recipes"
+          onPress={() => router.push("/my-recipes")}
         />
         <ProfileStatCard value={reviewCount} label="Reviews" />
       </View>
@@ -209,13 +236,6 @@ export default function ProfileScreen() {
             onPress={() => router.push("/my-addresses")}
             showDivider={false}
           />
-          {/* <ProfileMenuItem
-            icon="card-outline"
-            title="Payment Methods"
-            subtitle={paymentSubtitle}
-            onPress={() => router.push("/payment-methods")}
-            showDivider={false}
-          /> */}
         </ProfileMenuSection>
 
         <ProfileMenuSection title="ORDERS & ACTIVITY">
@@ -226,12 +246,96 @@ export default function ProfileScreen() {
             onPress={() => router.push("/my-orders")}
           />
           <ProfileMenuItem
+            icon="restaurant-outline"
+            title="My Recipes"
+            subtitle={
+              submittedRecipes.length === 0
+                ? "No recipes submitted"
+                : `${submittedRecipes.length} recipe${submittedRecipes.length === 1 ? "" : "s"} submitted`
+            }
+            onPress={() => router.push("/my-recipes")}
+          />
+          <ProfileMenuItem
             icon="heart-outline"
             title="Wishlist"
             subtitle="Your saved items"
             onPress={() => router.push("/wishlist")}
             showDivider={false}
           />
+        </ProfileMenuSection>
+
+        {/* My Submitted Recipes Section */}
+        <ProfileMenuSection
+          title="MY SUBMITTED RECIPES"
+          headerRight={
+            submittedRecipes.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => router.push("/my-recipes")}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text className="text-[#FF9800] text-[12px] font-bold">
+                  View All ({submittedRecipes.length}) →
+                </Text>
+              </TouchableOpacity>
+            ) : undefined
+          }
+        >
+          {submittedRecipes.length === 0 ? (
+            <View className="py-5 px-4 items-center">
+              <View className="w-12 h-12 rounded-full bg-[#FFF7ED] items-center justify-center mb-2">
+                <Ionicons name="restaurant-outline" size={24} color="#FF9800" />
+              </View>
+              <Text className="text-[14px] font-bold text-black">
+                No recipes submitted yet
+              </Text>
+              <Text className="text-[12px] text-[#6B7280] text-center mt-1 mb-3.5 leading-[18px]">
+                Share your delicious recipes with our community and track their approval status here.
+              </Text>
+              <TouchableOpacity
+                onPress={() => setUploadVisible(true)}
+                className="bg-[#FF9800] px-5 py-2.5 rounded-full flex-row items-center shadow-xs"
+                activeOpacity={0.85}
+              >
+                <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
+                <Text className="text-white text-[13px] font-bold ml-1.5">
+                  Submit a Recipe
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View className="p-3">
+              {submittedRecipes.slice(0, 3).map((recipe) => (
+                <SubmittedRecipeCard
+                  key={recipe.id}
+                  recipe={recipe}
+                  compact={true}
+                />
+              ))}
+              <View className="flex-row items-center justify-between pt-2 border-t border-[#F3F4F6] mt-1">
+                <TouchableOpacity
+                  onPress={() => setUploadVisible(true)}
+                  className="flex-row items-center py-1"
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color="#FF9800" />
+                  <Text className="text-[#FF9800] text-[13px] font-semibold ml-1">
+                    Upload New
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => router.push("/my-recipes")}
+                  className="flex-row items-center py-1"
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text className="text-[#4B5563] text-[12px] font-medium mr-0.5">
+                    Manage & Track
+                  </Text>
+                  <Ionicons name="chevron-forward" size={14} color="#4B5563" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </ProfileMenuSection>
 
         <ProfileMenuSection title="SUPPORT & SETTINGS">
@@ -275,6 +379,12 @@ export default function ProfileScreen() {
           </Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <UploadReelModal
+        visible={uploadVisible}
+        onClose={() => setUploadVisible(false)}
+        onSubmit={handleUploadRecipe}
+      />
     </View>
   );
 }

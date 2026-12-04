@@ -8,7 +8,7 @@ import type { CatalogCategoryProducts } from "@/features/healthy-living/types/he
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -42,6 +42,14 @@ export default function HerbalHairCategoryScreen() {
       .finally(() => setLoading(false));
   }, [categoryId]);
 
+  const productGridData = useMemo(() => {
+    if (!category?.products) return [];
+    if (category.products.length % 2 !== 0) {
+      return [...category.products, { id: "__empty_placeholder__", isEmptyPlaceholder: true } as any];
+    }
+    return category.products;
+  }, [category?.products]);
+
   if (loading || !category || !theme) {
     return (
       <View className="flex-1 bg-[#F5F5F5] justify-center items-center">
@@ -72,17 +80,22 @@ export default function HerbalHairCategoryScreen() {
       </LinearGradient>
 
       <FlatList
-        data={category.products}
+        data={productGridData}
         keyExtractor={(item) => item.id}
         numColumns={2}
         columnWrapperStyle={{ gap: 12, paddingHorizontal: 16 }}
         contentContainerStyle={{ paddingTop: 16, paddingBottom: 16 }}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <View className="flex-1">
-            <SupplementProductCard product={item} />
-          </View>
-        )}
+        renderItem={({ item }) => {
+          if ((item as any).isEmptyPlaceholder) {
+            return <View className="flex-1" pointerEvents="none" />;
+          }
+          return (
+            <View className="flex-1">
+              <SupplementProductCard product={item} />
+            </View>
+          );
+        }}
       />
 
       <AppTabBar activeTab="home" />

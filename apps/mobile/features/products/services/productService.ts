@@ -156,7 +156,7 @@ function fromCachedApiSpecialDiscountProduct(
 
 async function withProductReviews(detail: ProductDetail): Promise<ProductDetail> {
   const [stats, reviews] = await Promise.all([
-    getProductRatingStats(detail.id),
+    getProductRatingStats(detail.id, true),
     fetchProductReviewList(detail.id),
   ]);
 

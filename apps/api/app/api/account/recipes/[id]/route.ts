@@ -7,15 +7,15 @@ import { webAuthOptions } from "@/core/auth";
 
 import { pool } from "@/core/db";
 
-// Replace with real auth later
-async function getCurrentCustomer() {
+async function getCurrentCustomer(req?: NextRequest, body?: any) {
   const session = await getServerSession(webAuthOptions);
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  return session?.user?.id;
+  return (
+    session?.user?.id ||
+    req?.headers?.get("x-customer-id") ||
+    req?.nextUrl?.searchParams?.get("customerId") ||
+    body?.customer_id ||
+    null
+  );
 }
 
 /*

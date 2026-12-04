@@ -7,7 +7,7 @@ import type { WishlistItem } from "@/features/wishlist/types/wishlist";
 import type { ProductDetail } from "@/features/products/types/product";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -49,6 +49,13 @@ export default function WishlistScreen() {
   );
 
   const isEmpty = items.length === 0;
+
+  const wishlistGridData = useMemo(() => {
+    if (items.length % 2 !== 0) {
+      return [...items, { id: "__empty_placeholder__", isEmptyPlaceholder: true } as any];
+    }
+    return items;
+  }, [items]);
 
   return (
     <View className="flex-1 bg-[#F5F5F5]">
@@ -96,37 +103,42 @@ export default function WishlistScreen() {
       ) : (
         <>
           <FlatList
-            data={items}
+            data={wishlistGridData}
             keyExtractor={(item) => item.id}
             numColumns={2}
             columnWrapperStyle={{ gap: 12, paddingHorizontal: 16, alignItems: "stretch" }}
             contentContainerStyle={{ paddingTop: 16, paddingBottom: 16 }}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => (
-              <WishlistProductCard
-                item={item}
-                onRemove={() => {
-                  removeFromWishlist(item.id).catch((error) => {
-                    const message =
-                      error instanceof Error
-                        ? error.message
-                        : "Could not remove item from wishlist.";
-                    Alert.alert("Wishlist", message);
-                  });
-                }}
-                onAddToCart={() => {
-                  addItem(toProductDetail(item), 1);
-                  removeFromWishlist(item.id).catch((error) => {
-                    const message =
-                      error instanceof Error
-                        ? error.message
-                        : "Could not remove item from wishlist.";
-                    Alert.alert("Wishlist", message);
-                  });
-                  setShowAddedPopup(true);
-                }}
-              />
-            )}
+            renderItem={({ item }) => {
+              if ((item as any).isEmptyPlaceholder) {
+                return <View className="flex-1" pointerEvents="none" />;
+              }
+              return (
+                <WishlistProductCard
+                  item={item}
+                  onRemove={() => {
+                    removeFromWishlist(item.id).catch((error) => {
+                      const message =
+                        error instanceof Error
+                          ? error.message
+                          : "Could not remove item from wishlist.";
+                      Alert.alert("Wishlist", message);
+                    });
+                  }}
+                  onAddToCart={() => {
+                    addItem(toProductDetail(item), 1);
+                    removeFromWishlist(item.id).catch((error) => {
+                      const message =
+                        error instanceof Error
+                          ? error.message
+                          : "Could not remove item from wishlist.";
+                      Alert.alert("Wishlist", message);
+                    });
+                    setShowAddedPopup(true);
+                  }}
+                />
+              );
+            }}
           />
 
           <View

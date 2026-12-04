@@ -1,5 +1,8 @@
 import AppHeader from "@/shared/components/AppHeader";
 import { enrichRecipesWithRatings, fetchRecipeListPage, type RecipeListItem } from "@/features/recipes/services/recipeService";
+import UploadReelModal from "@/features/reels/components/UploadReelModal";
+import { uploadReel } from "@/features/reels/services/reelService";
+import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useIsFocused } from "@react-navigation/native";
 import { useRouter } from "expo-router";
@@ -75,6 +78,7 @@ export default function RecipesScreen() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [selectedTag, setSelectedTag] = useState("All");
+  const [uploadVisible, setUploadVisible] = useState(false);
   const prefetchedPageRef = useRef<PrefetchedPage | null>(null);
   const prefetchingRef = useRef(false);
   const enrichedRecipeIdsRef = useRef<Set<string>>(new Set());
@@ -255,11 +259,23 @@ export default function RecipesScreen() {
         </View>
       ) : (
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-          <View className="px-4 py-4">
-            <Text className="text-[20px] font-bold text-black">All Recipes</Text>
-            <Text className="text-[13px] text-[#9CA3AF] mt-1">
-              Browse all recipes
-            </Text>
+          <View className="px-4 py-4 flex-row items-center justify-between">
+            <View>
+              <Text className="text-[20px] font-bold text-black">All Recipes</Text>
+              <Text className="text-[13px] text-[#9CA3AF] mt-1">
+                Browse all recipes
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setUploadVisible(true)}
+              className="bg-[#FF9800] px-3.5 py-2 rounded-full flex-row items-center shadow-xs"
+              activeOpacity={0.85}
+            >
+              <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
+              <Text className="text-white text-[12px] font-bold ml-1.5">
+                Submit Recipe
+              </Text>
+            </TouchableOpacity>
           </View>
           <View className="px-4 mb-3">
             <TextInput
@@ -349,6 +365,14 @@ export default function RecipesScreen() {
           <View className="h-6" />
         </ScrollView>
       )}
+
+      <UploadReelModal
+        visible={uploadVisible}
+        onClose={() => setUploadVisible(false)}
+        onSubmit={async (input) => {
+          await uploadReel(input);
+        }}
+      />
     </View>
   );
 }

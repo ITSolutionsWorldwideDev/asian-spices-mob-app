@@ -61,6 +61,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
+      cache: options.cache ?? "no-store",
       credentials: options.credentials ?? "include",
       headers: {
         "Content-Type": "application/json",

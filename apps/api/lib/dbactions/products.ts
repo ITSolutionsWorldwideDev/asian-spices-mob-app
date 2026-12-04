@@ -83,6 +83,8 @@ export const getProducts = async (filters: any) => {
       b.name AS brand_name,
       img.file_url AS image,
       cat.min_offered_price,
+      COALESCE(rev.review_count, 0)::int AS review_count,
+      COALESCE(rev.rating, 0)::float AS rating,
       ${rankField}
     FROM store_products p
     LEFT JOIN (
@@ -104,6 +106,14 @@ export const getProducts = async (filters: any) => {
       LEFT JOIN media md ON md.media_id = pi.url::int
       ORDER BY pi.product_id, pi.is_primary DESC, pi.id ASC
     ) img ON img.product_id = p.id
+    LEFT JOIN (
+      SELECT
+        product_id,
+        COUNT(*)::int AS review_count,
+        ROUND(AVG(rating)::numeric, 1) AS rating
+      FROM store_product_reviews
+      GROUP BY product_id
+    ) rev ON rev.product_id::text = p.id::text
     WHERE p.status = 1
   `;
 
@@ -206,6 +216,8 @@ export const getProductById = async (productId: string, countryCode = "NL") => {
       b.name AS brand_name,
       img.file_url AS image,
       cat.min_offered_price,
+      COALESCE(rev.review_count, 0)::int AS review_count,
+      COALESCE(rev.rating, 0)::float AS rating,
       0 as rank
     FROM store_products p
     LEFT JOIN (
@@ -227,6 +239,14 @@ export const getProductById = async (productId: string, countryCode = "NL") => {
       LEFT JOIN media md ON md.media_id = pi.url::int
       ORDER BY pi.product_id, pi.is_primary DESC, pi.id ASC
     ) img ON img.product_id = p.id
+    LEFT JOIN (
+      SELECT
+        product_id,
+        COUNT(*)::int AS review_count,
+        ROUND(AVG(rating)::numeric, 1) AS rating
+      FROM store_product_reviews
+      GROUP BY product_id
+    ) rev ON rev.product_id::text = p.id::text
     WHERE p.id = $1
     LIMIT 1
   `;

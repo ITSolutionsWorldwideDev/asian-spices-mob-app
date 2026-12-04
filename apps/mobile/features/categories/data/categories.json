@@ -3,7 +3,87 @@
   "pageSubtitle": "Browse our spice collection",
   "categories": [
     {
-      "id": "1",
+      "id": "beverages",
+      "title": "Beverages",
+      "emoji": "☕",
+      "description": "Teas, coffees, juices, syrups and refreshing drinks",
+      "productCount": 93,
+      "image": "https://images.unsplash.com/photo-1544787219-7f47ccb76574?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "biscuits",
+      "title": "Biscuits",
+      "emoji": "🍪",
+      "description": "Crispy biscuits, cookies, rusks and bakery treats",
+      "productCount": 1,
+      "image": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "flour",
+      "title": "Flour",
+      "emoji": "🌾",
+      "description": "Wheat flour, gram flour, rice flour and specialty grains",
+      "productCount": 95,
+      "image": "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "herbal-food-supplements",
+      "title": "Herbal Food Supplements",
+      "emoji": "🌿",
+      "description": "Traditional herbal capsules, powders and wellness teas",
+      "productCount": 10,
+      "image": "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "household-care",
+      "title": "Household & Care",
+      "emoji": "🧼",
+      "description": "Everyday cleaning, washing and household essentials",
+      "productCount": 10,
+      "image": "https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "instant-foods-mixes",
+      "title": "Instant Foods & Mixes",
+      "emoji": "🍜",
+      "description": "Quick meal mixes, noodles, soups and ready-to-cook foods",
+      "productCount": 160,
+      "image": "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "lentils-beans",
+      "title": "Lentils & Beans",
+      "emoji": "🫘",
+      "description": "Split dals, whole pulses, beans and protein staples",
+      "productCount": 45,
+      "image": "https://images.unsplash.com/photo-1515543237350-b3eea1ec8082?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "oil-ghee",
+      "title": "Oil & Ghee",
+      "emoji": "🧈",
+      "description": "Pure desi ghee, mustard oil and premium cooking oils",
+      "productCount": 30,
+      "image": "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "sauces-pickles-condiments",
+      "title": "Sauces, Pickles & Condiments",
+      "emoji": "🫙",
+      "description": "Traditional pickles, chutneys, pastes and savory sauces",
+      "productCount": 50,
+      "image": "https://images.unsplash.com/photo-1546549032-9571cd6b27df?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "snacks-sweets",
+      "title": "Snacks & Sweets",
+      "emoji": "🍬",
+      "description": "Namkeen, savory snacks, traditional mithai and treats",
+      "productCount": 70,
+      "image": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "spices",
       "title": "Asian Spices & Seasoning",
       "emoji": "🌶️",
       "description": "Whole spices, blends and seasoning mixes",
@@ -11,20 +91,44 @@
       "image": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=200&q=80"
     },
     {
-      "id": "2",
-      "title": "Asian Foods & Beverages",
-      "emoji": "🍜",
-      "description": "Snacks, sauces, drinks and pantry staples",
-      "productCount": 42,
-      "image": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80"
+      "id": "rice",
+      "title": "Rice & Rice Products",
+      "emoji": "🍚",
+      "description": "Basmati rice, sella, sona masoori and rice varieties",
+      "productCount": 40,
+      "image": "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&q=80&w=1000"
     },
     {
-      "id": "3",
+      "id": "kitchen-appliances",
       "title": "Kitchen Appliances & Cooking Tools",
       "emoji": "🔪",
       "description": "Grinders, cookware and prep tools",
       "productCount": 36,
       "image": "https://images.unsplash.com/photo-1556911220-bff31c812dba?w=200&q=80"
+    },
+    {
+      "id": "religious",
+      "title": "Religious & Devotional",
+      "emoji": "🪔",
+      "description": "Pooja essentials, incense, diyas and devotional items",
+      "productCount": 15,
+      "image": "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "ready-to-eat",
+      "title": "Ready to Eat",
+      "emoji": "🍱",
+      "description": "Ready-to-eat meals, packaged curries and instant delights",
+      "productCount": 7,
+      "image": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=1000"
+    },
+    {
+      "id": "other",
+      "title": "Other",
+      "emoji": "📦",
+      "description": "Specialty Asian grocery imports and pantry extras",
+      "productCount": 18,
+      "image": "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&q=80&w=1000"
     }
   ],
   "subcategories": {

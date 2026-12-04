@@ -84,10 +84,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
   const payload = (await response.json().catch(() => ({}))) as {
     error?: string;
+    message?: string;
   } & T;
 
   if (!response.ok) {
-    throw new AuthApiError(payload.error ?? "Request failed");
+    throw new AuthApiError(
+      payload.error || payload.message || `Request failed (${response.status})`,
+    );
   }
 
   return payload;

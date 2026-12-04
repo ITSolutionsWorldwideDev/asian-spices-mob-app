@@ -1,5 +1,6 @@
 /** Public compliance URLs used in Profile / Settings and Play Console Data Safety. */
 export const PRIVACY_POLICY_URL = "https://www.asianspices.online/privacy-policy";
+export const TERMS_URL = "https://www.asianspices.online/terms";
 
 /**
  * Dedicated account-deletion instructions page (Google Play Data Safety).

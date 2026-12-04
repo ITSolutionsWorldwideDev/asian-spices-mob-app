@@ -1,3 +1,4 @@
+import RecipeVideoCard from "@/features/recipes/components/RecipeVideoCard";
 import {
   addRecipeFavorite,
   clearRecipeRatingCache,
@@ -28,6 +29,64 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const tagColors = ["#F97316", "#14B8A6", "#EF4444", "#8B5CF6"];
+
+function formatMinutesLabel(value?: number | null) {
+  if (value == null || !Number.isFinite(Number(value))) {
+    return "—";
+  }
+  return `${Number(value)} min`;
+}
+
+function formatDifficultyLabel(value?: string) {
+  const trimmed = value?.trim();
+  if (!trimmed) return "—";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+function RecipeMetaCell({
+  icon,
+  label,
+  value,
+  highlight = false,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
+  return (
+    <View
+      className={`flex-row items-center gap-3 px-3.5 py-3 ${
+        highlight ? "bg-[#E8924A]" : "bg-white"
+      }`}
+    >
+      <View
+        className={`w-9 h-9 rounded-lg items-center justify-center ${
+          highlight ? "bg-white/20" : "bg-[#FFF7ED]"
+        }`}
+      >
+        <Ionicons name={icon} size={18} color={highlight ? "#FFFFFF" : "#E8924A"} />
+      </View>
+      <View className="flex-1">
+        <Text
+          className={`text-[11px] font-medium ${
+            highlight ? "text-white/90" : "text-[#6B7280]"
+          }`}
+        >
+          {label}
+        </Text>
+        <Text
+          className={`text-sm font-bold ${
+            highlight ? "text-white" : "text-[#111827]"
+          }`}
+          numberOfLines={1}
+        >
+          {value}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
@@ -363,6 +422,49 @@ export default function RecipeDetailScreen() {
             <Text className="text-[#64748B] text-sm mt-2 leading-6">{recipe.description}</Text>
           ) : null}
 
+          <View className="mt-4 rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden">
+            <View className="flex-row border-b border-[#F3F4F6]">
+              <View className="flex-1 border-r border-[#F3F4F6]">
+                <RecipeMetaCell
+                  icon="time-outline"
+                  label="Prep Time"
+                  value={formatMinutesLabel(recipe.prepTimeMinutes)}
+                />
+              </View>
+              <View className="flex-1">
+                <RecipeMetaCell
+                  icon="flame-outline"
+                  label="Cook Time"
+                  value={formatMinutesLabel(recipe.cookTimeMinutes)}
+                />
+              </View>
+            </View>
+
+            <View className="flex-row border-b border-[#F3F4F6]">
+              <View className="flex-1 border-r border-[#F3F4F6]">
+                <RecipeMetaCell
+                  icon="hourglass-outline"
+                  label="Total Time"
+                  value={formatMinutesLabel(recipe.totalTimeMinutes)}
+                />
+              </View>
+              <View className="flex-1">
+                <RecipeMetaCell
+                  icon="people-outline"
+                  label="Servings"
+                  value={recipe.servings != null ? String(recipe.servings) : "—"}
+                />
+              </View>
+            </View>
+
+            <RecipeMetaCell
+              icon="bar-chart-outline"
+              label="Difficulty"
+              value={formatDifficultyLabel(recipe.difficulty)}
+              highlight
+            />
+          </View>
+
           <View className="flex-row mt-4">
             <View className="flex-1">
               <Text className="text-[#0B1F44] text-xs font-bold">Cuisine</Text>
@@ -372,26 +474,6 @@ export default function RecipeDetailScreen() {
               <View className="flex-1">
                 <Text className="text-[#0B1F44] text-xs font-bold">Diet</Text>
                 <Text className="text-[#0B1F44] text-base mt-1">{recipe.diet}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View className="flex-row flex-wrap gap-2 mt-3">
-            {recipe.time ? (
-              <View className="bg-white rounded-full px-3 py-1 border border-[#E5E7EB]">
-                <Text className="text-[#374151] text-xs font-semibold">{recipe.time}</Text>
-              </View>
-            ) : null}
-            {recipe.difficulty ? (
-              <View className="bg-white rounded-full px-3 py-1 border border-[#E5E7EB]">
-                <Text className="text-[#374151] text-xs font-semibold">{recipe.difficulty}</Text>
-              </View>
-            ) : null}
-            {recipe.servings ? (
-              <View className="bg-white rounded-full px-3 py-1 border border-[#E5E7EB]">
-                <Text className="text-[#374151] text-xs font-semibold">
-                  {recipe.servings} servings
-                </Text>
               </View>
             ) : null}
           </View>
@@ -422,6 +504,15 @@ export default function RecipeDetailScreen() {
               <Text className="text-[#9CA3AF] text-sm">No description available.</Text>
             )}
           </AccordionSection>
+
+          <RecipeVideoCard
+            title={recipe.title}
+            youtubeUrl={recipe.youtubeUrl}
+            youtubeVideoId={recipe.youtubeVideoId}
+            thumbnailUrl={recipe.image}
+            totalViews={recipe.totalViews}
+            totalTimeMinutes={recipe.totalTimeMinutes}
+          />
 
           {recipe.ingredients.length > 0 ? (
             <AccordionSection

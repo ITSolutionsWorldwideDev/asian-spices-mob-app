@@ -84,7 +84,9 @@ export default function ProductListCard({ product, onPress }: ProductListCardPro
             <View className="flex-row items-center mt-1">
               <Ionicons name="star" size={12} color="#FBBF24" />
               <Text className="text-[#6B7280] text-[11px] ml-1">
-                {product.rating}({product.reviewCount})
+                {product.reviewCount > 0
+                  ? `${(Number(product.rating) || 0).toFixed(1)} (${product.reviewCount})`
+                  : `0 (0)`}
               </Text>
             </View>
           </View>

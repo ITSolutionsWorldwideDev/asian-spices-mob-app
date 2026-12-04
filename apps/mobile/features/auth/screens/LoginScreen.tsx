@@ -88,8 +88,8 @@ export default function LoginScreen() {
         >
           <View className="items-center mt-8 mb-6">
             <Image
-              source={require("../../../assets/images/asian-spices-logo.png")}
-              style={{ width: 220, height: 140 }}
+              source={require("../../../assets/images/asian-spices-web-logo.png")}
+              style={{ width: 180, height: 90 }}
               resizeMode="contain"
               accessibilityLabel="Asian Spices logo"
             />

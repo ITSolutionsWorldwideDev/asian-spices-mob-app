@@ -7,6 +7,7 @@ import RecipeGridSection from "@/features/home/components/RecipeGridSection";
 import ReelsRow from "@/features/home/components/ReelsRow";
 import SectionHeader from "@/features/home/components/SectionHeader";
 import homeJson from "@/features/home/data/home.json";
+import { getProductRatingStats } from "@/features/categories/services/categoryService";
 import {
   getHomeCategories,
   getHomeFeaturedRecipes,
@@ -15,6 +16,7 @@ import {
   getHomeReels,
   getHomeSpecialDiscounts,
   getHomeTopProducts,
+  updateHomeCachedProductReview,
 } from "@/features/home/services/homeService";
 import type { Category, HomeData, Product, Recipe, Reel } from "@/features/home/types/home";
 import { getFooterReviews, type FooterReviewItem } from "@/features/products/services/reviewService";
@@ -24,6 +26,7 @@ import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  DeviceEventEmitter,
   Dimensions,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -113,7 +116,7 @@ function useHomeSection<T>(
       .catch(console.error);
   }, []);
 
-  return { data, loading, loaded, load, enrich };
+  return { data, setData, loading, loaded, load, enrich };
 }
 
 export default function HomeScreen() {
@@ -156,6 +159,39 @@ export default function HomeScreen() {
 
   const featuredRecipesRef = useRef(featuredRecipesSection);
   featuredRecipesRef.current = featuredRecipesSection;
+
+  const setTopProductsData = topProductsSection.setData;
+  const setNewArrivalsData = newArrivalsSection.setData;
+  const setSpecialDiscountsData = specialDiscountsSection.setData;
+
+  // Live listener for review updates submitted anywhere in the app
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      "product_review_updated",
+      async ({ productId }: { productId: string }) => {
+        if (!productId) return;
+        try {
+          const stats = await getProductRatingStats(productId, true);
+          const rating = stats.reviewCount > 0 ? stats.rating : 0;
+          updateHomeCachedProductReview(productId, rating, stats.reviewCount);
+
+          const patchList = (items: Product[]) =>
+            items.map((item) =>
+              String(item.id) === String(productId)
+                ? { ...item, rating, reviewCount: stats.reviewCount }
+                : item,
+            );
+
+          setTopProductsData(patchList);
+          setNewArrivalsData(patchList);
+          setSpecialDiscountsData(patchList);
+        } catch {
+          // Keep existing stats on fetch error
+        }
+      },
+    );
+    return () => sub.remove();
+  }, [setNewArrivalsData, setSpecialDiscountsData, setTopProductsData]);
 
   useEffect(() => {
     getHomeCategories()

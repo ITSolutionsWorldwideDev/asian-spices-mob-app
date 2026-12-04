@@ -1,12 +1,14 @@
 import AppHeader from "@/shared/components/AppHeader";
 import ProductListCard from "@/features/categories/components/ProductListCard";
 import { fetchPopularProducts } from "@/features/home/services/searchService";
+import { getProductRatingStats } from "@/features/categories/services/categoryService";
 import type { CategoryProduct } from "@/features/categories/types/category";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  DeviceEventEmitter,
   FlatList,
   Text,
   TouchableOpacity,
@@ -32,6 +34,40 @@ export default function TopProductsScreen() {
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
+
+  // Live listener for review updates submitted anywhere in the app
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      "product_review_updated",
+      async ({ productId }: { productId: string }) => {
+        if (!productId) return;
+        try {
+          const stats = await getProductRatingStats(productId, true);
+          setProducts((current) =>
+            current.map((p) =>
+              p.id === productId
+                ? {
+                    ...p,
+                    rating: stats.reviewCount > 0 ? stats.rating : 0,
+                    reviewCount: stats.reviewCount,
+                  }
+                : p,
+            ),
+          );
+        } catch {
+          // Keep existing stats on fetch error
+        }
+      },
+    );
+    return () => sub.remove();
+  }, []);
+
+  const productGridData = useMemo(() => {
+    if (products.length % 2 !== 0) {
+      return [...products, { id: "__empty_placeholder__", isEmptyPlaceholder: true } as any];
+    }
+    return products;
+  }, [products]);
 
   const loadMore = async () => {
     if (!hasMore || loadingMore) return;
@@ -78,21 +114,26 @@ export default function TopProductsScreen() {
         </View>
       ) : (
         <FlatList
-          data={products}
+          data={productGridData}
           keyExtractor={(item) => item.id}
           numColumns={2}
           columnWrapperStyle={{ gap: 12 }}
           contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
-          renderItem={({ item }) => (
-            <View className="flex-1">
-              <ProductListCard
-                product={item}
-                onPress={() =>
-                  router.push({ pathname: "/product/[id]", params: { id: item.id } })
-                }
-              />
-            </View>
-          )}
+          renderItem={({ item }) => {
+            if ((item as any).isEmptyPlaceholder) {
+              return <View className="flex-1" pointerEvents="none" />;
+            }
+            return (
+              <View className="flex-1">
+                <ProductListCard
+                  product={item}
+                  onPress={() =>
+                    router.push({ pathname: "/product/[id]", params: { id: item.id } })
+                  }
+                />
+              </View>
+            );
+          }}
           ListEmptyComponent={
             <Text className="text-[#9CA3AF] text-center py-8">No products found.</Text>
           }

@@ -69,7 +69,20 @@ type ApiProductItem = {
   brand_id?: string | null;
   quantity?: number | null;
   rank?: number | null;
+  rating?: string | number | null;
+  review_count?: number | string | null;
+  reviewCount?: number | string | null;
 };
+
+function resolveProductStats(item: ApiProductItem) {
+  const rawReviewCount = Number(item.review_count ?? item.reviewCount ?? 0);
+  const rawRating = Number(item.rating ?? 0);
+  const reviewCount =
+    Number.isFinite(rawReviewCount) && rawReviewCount > 0 ? rawReviewCount : 0;
+  const rating =
+    reviewCount > 0 && Number.isFinite(rawRating) ? rawRating : 0;
+  return { rating, reviewCount };
+}
 
 type ProductsResponse = {
   data?: ApiProductItem[];
@@ -162,13 +175,14 @@ function mapApiDiscountProduct(
   index: number,
 ): HomeData["specialDiscounts"][number] {
   const pricing = resolveProductPricing(item);
+  const stats = resolveProductStats(item);
 
   return {
     id: String(item.id),
     name: item.name || `Discounted Product ${index + 1}`,
     image: resolveProductImage(item.image),
-    rating: 0,
-    reviewCount: 0,
+    rating: stats.rating,
+    reviewCount: stats.reviewCount,
     price: pricing.price,
     originalPrice: pricing.originalPrice,
     discount: pricing.discount,
@@ -182,13 +196,14 @@ function mapApiTopProduct(
   index: number,
 ): HomeData["topProducts"][number] {
   const pricing = resolveProductPricing(item);
+  const stats = resolveProductStats(item);
 
   return {
     id: String(item.id),
     name: item.name || `Top Product ${index + 1}`,
     image: resolveProductImage(item.image),
-    rating: 0,
-    reviewCount: 0,
+    rating: stats.rating,
+    reviewCount: stats.reviewCount,
     price: pricing.price,
     discount:
       pricing.discountType === "percentage" && pricing.discount && pricing.discount > 0
@@ -209,6 +224,7 @@ function mapApiHerbalProduct(
   index: number,
 ): HomeData["herbalProducts"][number] {
   const pricing = resolveProductPricing(item);
+  const stats = resolveProductStats(item);
 
   return {
     id: String(item.id),
@@ -217,8 +233,8 @@ function mapApiHerbalProduct(
       item.image ||
       fallbackProduct?.image ||
       "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=400&q=80",
-    rating: fallbackProduct?.rating ?? 4.6,
-    reviewCount: fallbackProduct?.reviewCount ?? 0,
+    rating: stats.reviewCount > 0 ? stats.rating : fallbackProduct?.rating ?? 0,
+    reviewCount: stats.reviewCount > 0 ? stats.reviewCount : fallbackProduct?.reviewCount ?? 0,
     price: pricing.price,
     originalPrice: pricing.originalPrice ?? fallbackProduct?.originalPrice,
     discount:
@@ -233,6 +249,7 @@ function mapApiKitchenProduct(
   index: number,
 ): HomeData["kitchenAppliances"][number] {
   const pricing = resolveProductPricing(item);
+  const stats = resolveProductStats(item);
 
   return {
     id: String(item.id),
@@ -241,8 +258,8 @@ function mapApiKitchenProduct(
       item.image ||
       fallbackProduct?.image ||
       "https://images.unsplash.com/photo-1556911220-bff31c812dba?w=400&q=80",
-    rating: fallbackProduct?.rating ?? 4.6,
-    reviewCount: fallbackProduct?.reviewCount ?? 0,
+    rating: stats.reviewCount > 0 ? stats.rating : fallbackProduct?.rating ?? 0,
+    reviewCount: stats.reviewCount > 0 ? stats.reviewCount : fallbackProduct?.reviewCount ?? 0,
     price: pricing.price,
     originalPrice: pricing.originalPrice ?? fallbackProduct?.originalPrice,
     discount:
@@ -258,13 +275,14 @@ function mapApiNewArrivalProduct(
   index: number,
 ): HomeData["newArrivals"][number] {
   const pricing = resolveProductPricing(item);
+  const stats = resolveProductStats(item);
 
   return {
     id: String(item.id),
     name: item.name || `New Arrival ${index + 1}`,
     image: resolveProductImage(item.image),
-    rating: 0,
-    reviewCount: 0,
+    rating: stats.rating,
+    reviewCount: stats.reviewCount,
     price: pricing.price,
     isNew: true,
   };
@@ -273,11 +291,18 @@ function mapApiNewArrivalProduct(
 function pickCategoryIcon(slug: string, name: string) {
   const text = `${slug} ${name}`.toLowerCase();
   if (text.includes("spice") || text.includes("season")) return "flame-outline";
-  if (text.includes("food") || text.includes("beverage")) return "cafe-outline";
-  if (text.includes("ki") || text.includes("appliance") || text.includes("cook")) {
-    return "restaurant-outline";
-  }
-  if (text.includes("herb") || text.includes("health")) return "leaf-outline";
+  if (text.includes("beverage") || text.includes("tea") || text.includes("coffee") || text.includes("drink")) return "cafe-outline";
+  if (text.includes("biscuit") || text.includes("cookie") || text.includes("snack") || text.includes("sweet")) return "fast-food-outline";
+  if (text.includes("flour") || text.includes("atta") || text.includes("grain")) return "nutrition-outline";
+  if (text.includes("household") || text.includes("care") || text.includes("clean")) return "sparkles-outline";
+  if (text.includes("instant") || text.includes("noodle") || text.includes("food")) return "restaurant-outline";
+  if (text.includes("lentil") || text.includes("bean") || text.includes("dal")) return "leaf-outline";
+  if (text.includes("oil") || text.includes("ghee")) return "water-outline";
+  if (text.includes("sauce") || text.includes("pickle") || text.includes("chutney")) return "flask-outline";
+  if (text.includes("rice") || text.includes("basmati")) return "cube-outline";
+  if (text.includes("kitchen") || text.includes("appliance") || text.includes("cook")) return "restaurant-outline";
+  if (text.includes("religious") || text.includes("pooja")) return "flower-outline";
+  if (text.includes("herb") || text.includes("health") || text.includes("supplement")) return "leaf-outline";
   return "grid-outline";
 }
 
@@ -329,6 +354,47 @@ let cachedTopProducts: HomeData["topProducts"] | null = null;
 let cachedNewArrivals: HomeData["newArrivals"] | null = null;
 let cachedSpecialDiscounts: HomeData["specialDiscounts"] | null = null;
 
+function patchCachedReviewList<T extends { id: string; rating: number; reviewCount: number }>(
+  list: T[] | null,
+  productId: string,
+  rating: number,
+  reviewCount: number,
+): T[] | null {
+  if (!list) return null;
+  return list.map((item) =>
+    item.id === productId
+      ? { ...item, rating: reviewCount > 0 ? rating : 0, reviewCount }
+      : item,
+  );
+}
+
+export function updateHomeCachedProductReview(
+  productId: string,
+  rating: number,
+  reviewCount: number,
+) {
+  cachedTopProducts = patchCachedReviewList(cachedTopProducts, productId, rating, reviewCount);
+  cachedNewArrivals = patchCachedReviewList(cachedNewArrivals, productId, rating, reviewCount);
+  cachedSpecialDiscounts = patchCachedReviewList(
+    cachedSpecialDiscounts,
+    productId,
+    rating,
+    reviewCount,
+  );
+}
+
+async function ensureHomeProductsHaveRatings<
+  T extends { id: string; rating: number; reviewCount: number },
+>(rawItems: ApiProductItem[], mapped: T[]): Promise<T[]> {
+  const missingBackendStats = rawItems.some(
+    (item) => item.review_count === undefined && item.reviewCount === undefined,
+  );
+  if (!missingBackendStats) {
+    return mapped;
+  }
+  return enrichProductsWithRatings(mapped);
+}
+
 export async function getHomeTopProducts(): Promise<HomeData["topProducts"]> {
   // Don't block product render on tax — apply VAT when rules are ready next time.
   void ensureTaxRulesLoaded();
@@ -336,10 +402,12 @@ export async function getHomeTopProducts(): Promise<HomeData["topProducts"]> {
     const response = await apiRequest<ProductsResponse>(
       "/api/products?category=all&sort=popular&limit=6",
     );
-    const products = (response.data ?? []).slice(0, 6).map((item, index) => {
+    const rawItems = (response.data ?? []).slice(0, 6);
+    const mapped = rawItems.map((item, index) => {
       cacheProductItem(item);
       return mapApiTopProduct(item, fallbackHome.topProducts[index], index);
     });
+    const products = await ensureHomeProductsHaveRatings(rawItems, mapped);
     if (products.length > 0) {
       cachedTopProducts = products;
       return products;
@@ -356,10 +424,12 @@ export async function getHomeNewArrivals(): Promise<HomeData["newArrivals"]> {
     const response = await apiRequest<ProductsResponse>(
       "/api/products?category=all&sort=newest&limit=6",
     );
-    const products = (response.data ?? []).slice(0, 6).map((item, index) => {
+    const rawItems = (response.data ?? []).slice(0, 6);
+    const mapped = rawItems.map((item, index) => {
       cacheProductItem(item);
       return mapApiNewArrivalProduct(item, fallbackHome.newArrivals[index], index);
     });
+    const products = await ensureHomeProductsHaveRatings(rawItems, mapped);
     if (products.length > 0) {
       cachedNewArrivals = products;
       return products;
@@ -385,10 +455,12 @@ export async function getHomeSpecialDiscounts(): Promise<HomeData["specialDiscou
     const response = await apiRequest<ProductsResponse>(
       "/api/products?category=all&sale_only=true&sort=newest&limit=5",
     );
-    const products = (response.data ?? []).slice(0, 5).map((item, index) => {
+    const rawItems = (response.data ?? []).slice(0, 5);
+    const mapped = rawItems.map((item, index) => {
       cacheProductItem(item);
       return mapApiDiscountProduct(item, fallbackHome.specialDiscounts[index], index);
     });
+    const products = await ensureHomeProductsHaveRatings(rawItems, mapped);
     if (products.length > 0) {
       cachedSpecialDiscounts = products;
       return products;

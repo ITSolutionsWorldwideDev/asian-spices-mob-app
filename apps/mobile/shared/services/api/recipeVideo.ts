@@ -3,12 +3,19 @@ const YOUTUBE_THUMBNAIL_FALLBACK = "https://img.youtube.com/vi/aqz-KE-bpKQ/hqdef
 /** YouTube requires a valid embed origin/referrer in WebViews (fixes error 153). */
 export const REEL_EMBED_ORIGIN = "https://online.asianspices.app";
 
-export function buildYouTubeEmbedHtml(videoId: string, muted: boolean): string {
+export function buildYouTubeEmbedHtml(
+  videoId: string,
+  muted: boolean,
+  options?: { controls?: boolean; loop?: boolean },
+): string {
   const muteParam = muted ? 1 : 0;
+  const controlsParam = options?.controls ? 1 : 0;
+  const loopEnabled = options?.loop ?? true;
+  const loopParams = loopEnabled ? `&loop=1&playlist=${videoId}` : "";
   const embedSrc =
     `https://www.youtube-nocookie.com/embed/${videoId}` +
-    `?autoplay=1&playsinline=1&controls=0&rel=0&modestbranding=1` +
-    `&loop=1&playlist=${videoId}&mute=${muteParam}&enablejsapi=1`;
+    `?autoplay=1&playsinline=1&controls=${controlsParam}&rel=0&modestbranding=1` +
+    `${loopParams}&mute=${muteParam}&enablejsapi=1`;
 
   return `<!DOCTYPE html>
 <html>

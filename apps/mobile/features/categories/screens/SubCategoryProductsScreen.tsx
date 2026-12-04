@@ -5,6 +5,7 @@ import {
   cacheDbProducts,
   CATEGORY_PRODUCTS_PAGE_SIZE,
   enrichProductsWithRatings,
+  getProductRatingStats,
   getSubCategoryProducts,
 } from "@/features/categories/services/categoryService";
 import type { CategoryProduct, ProductFilter, SubCategoryProductsData } from "@/features/categories/types/category";
@@ -14,7 +15,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  DeviceEventEmitter,
   FlatList,
+  Modal,
   ScrollView,
   Text,
   TextInput,
@@ -25,9 +28,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const FILTERS: { key: NonNullable<ProductFilter>; label: string }[] = [
   { key: "popular", label: "Popular" },
-  { key: "lowToHigh", label: "Low to High" },
-  { key: "highToLow", label: "High to Low" },
+  { key: "lowToHigh", label: "Price: Low to High" },
+  { key: "highToLow", label: "Price: High to Low" },
   { key: "topRated", label: "Top Rated" },
+];
+
+const PRICE_PRESETS = [
+  { label: "All", min: "", max: "" },
+  { label: "Under €5", min: "0", max: "5" },
+  { label: "€5 - €15", min: "5", max: "15" },
+  { label: "€15 - €30", min: "15", max: "30" },
+  { label: "€30+", min: "30", max: "" },
 ];
 
 const FILTER_DROPDOWN_MAX_HEIGHT = 220;
@@ -52,8 +63,8 @@ export default function SubCategoryProductsScreen() {
   const [maxPrice, setMaxPrice] = useState("");
   const [selectedSubcategoryIds, setSelectedSubcategoryIds] = useState<string[]>([]);
   const [selectedBrandIds, setSelectedBrandIds] = useState<string[]>([]);
-  const [subcategoryDropdownOpen, setSubcategoryDropdownOpen] = useState(false);
-  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const [showSortModal, setShowSortModal] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -65,6 +76,8 @@ export default function SubCategoryProductsScreen() {
   const prefetchingRef = useRef(false);
   const enrichedProductIdsRef = useRef<Set<string>>(new Set());
   const enrichingProductIdsRef = useRef<Set<string>>(new Set());
+  const wasBlurredRef = useRef(false);
+  const forceRefreshRatingsRef = useRef(false);
 
   const isAllView = subId === "all";
 
@@ -107,6 +120,31 @@ export default function SubCategoryProductsScreen() {
     setMaxPrice(maxPriceInput.trim());
   };
 
+  const activeFilterCount =
+    (selectedSubcategoryIds.length > 0 ? 1 : 0) +
+    (selectedBrandIds.length > 0 ? 1 : 0) +
+    (minPrice.length > 0 || maxPrice.length > 0 ? 1 : 0) +
+    (searchTerm.length > 0 ? 1 : 0);
+
+  const handleApplyFilterModal = () => {
+    applyFilters();
+    setShowFilterModal(false);
+  };
+
+  const handleResetAll = () => {
+    setSearchInput("");
+    setSearchTerm("");
+    setMinPriceInput("");
+    setMaxPriceInput("");
+    setMinPrice("");
+    setMaxPrice("");
+    setSelectedBrandIds([]);
+    setSelectedSubcategoryIds([]);
+    setFilter(null);
+    setShowFilterModal(false);
+    setShowSortModal(false);
+  };
+
   // Live product search as the user types (debounced).
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -139,6 +177,51 @@ export default function SubCategoryProductsScreen() {
       .finally(() => setLoading(false));
   }, [id, subId, searchTerm, minPrice, maxPrice, selectedBrandIds, selectedSubcategoryIds]);
 
+  // When returning to screen from blur (e.g. back from ProductDetail), allow re-enrichment
+  useEffect(() => {
+    if (!isFocused) {
+      wasBlurredRef.current = true;
+      return;
+    }
+
+    if (wasBlurredRef.current) {
+      wasBlurredRef.current = false;
+      forceRefreshRatingsRef.current = true;
+      enrichedProductIdsRef.current.clear();
+    }
+  }, [isFocused]);
+
+  // Live listener for review updates submitted anywhere in the app
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      "product_review_updated",
+      async ({ productId }: { productId: string }) => {
+        if (!productId) return;
+        try {
+          const stats = await getProductRatingStats(productId, true);
+          setData((current) => {
+            if (!current) return current;
+            return {
+              ...current,
+              products: current.products.map((p) =>
+                p.id === productId
+                  ? {
+                      ...p,
+                      rating: stats.reviewCount > 0 ? stats.rating : 0,
+                      reviewCount: stats.reviewCount,
+                    }
+                  : p,
+              ),
+            };
+          });
+        } catch {
+          // Keep existing stats on fetch error
+        }
+      },
+    );
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     if (!isFocused || loading || !data?.products.length) return;
 
@@ -149,13 +232,16 @@ export default function SubCategoryProductsScreen() {
     );
     if (productsToEnrich.length === 0) return;
 
+    const forceRefresh = forceRefreshRatingsRef.current;
+    forceRefreshRatingsRef.current = false;
+
     productsToEnrich.forEach((product) => {
       enrichingProductIdsRef.current.add(product.id);
     });
 
     let cancelled = false;
 
-    enrichProductsWithRatings(productsToEnrich)
+    enrichProductsWithRatings(productsToEnrich, forceRefresh)
       .then((enrichedProducts) => {
         if (cancelled) return;
 
@@ -269,6 +355,16 @@ export default function SubCategoryProductsScreen() {
     return applyProductFilter(data.products, filter);
   }, [data, filter]);
 
+  const productGridData = useMemo(() => {
+    if (filteredProducts.length % 2 !== 0) {
+      return [
+        ...filteredProducts,
+        { id: "__empty_column_placeholder__", isEmptyPlaceholder: true } as any,
+      ];
+    }
+    return filteredProducts;
+  }, [filteredProducts]);
+
   const selectedSubcategoriesLabel =
     selectedSubcategoryIds.length === 0
       ? "All subcategories"
@@ -352,190 +448,152 @@ export default function SubCategoryProductsScreen() {
           <TouchableOpacity
             className="absolute right-4 w-9 h-9 justify-center items-center"
             activeOpacity={0.8}
-            onPress={() => {
-              setSearchInput("");
-              setSearchTerm("");
-              setMinPriceInput("");
-              setMaxPriceInput("");
-              setMinPrice("");
-              setMaxPrice("");
-              setSelectedBrandIds([]);
-              setSelectedSubcategoryIds([]);
-              setSubcategoryDropdownOpen(false);
-              setBrandDropdownOpen(false);
-            }}
+            onPress={handleResetAll}
           >
             <Ionicons name="refresh-outline" size={20} color="#333333" />
           </TouchableOpacity>
         </View>
 
+        {/* Search input with live clear */}
         <View className="px-4 mt-2">
-          <TextInput
-            value={searchInput}
-            onChangeText={setSearchInput}
-            placeholder="Search products..."
-            placeholderTextColor="#9CA3AF"
-            className="bg-[#F3F4F6] rounded-xl px-3 py-2 text-[14px] text-black"
-            returnKeyType="search"
-            onSubmitEditing={applyFilters}
-          />
-          <View className="flex-row gap-2 mt-2">
+          <View className="flex-row items-center bg-[#F3F4F6] rounded-xl px-3 py-2">
+            <Ionicons name="search" size={17} color="#9CA3AF" />
             <TextInput
-              value={minPriceInput}
-              onChangeText={setMinPriceInput}
-              placeholder="Min price"
+              value={searchInput}
+              onChangeText={setSearchInput}
+              placeholder="Search products..."
               placeholderTextColor="#9CA3AF"
-              keyboardType="numeric"
-              className="flex-1 bg-[#F3F4F6] rounded-xl px-3 py-2 text-[13px] text-black"
+              className="flex-1 ml-2 text-[14px] text-black"
+              returnKeyType="search"
+              onSubmitEditing={applyFilters}
             />
-            <TextInput
-              value={maxPriceInput}
-              onChangeText={setMaxPriceInput}
-              placeholder="Max price"
-              placeholderTextColor="#9CA3AF"
-              keyboardType="numeric"
-              className="flex-1 bg-[#F3F4F6] rounded-xl px-3 py-2 text-[13px] text-black"
-            />
+            {searchInput.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchInput("");
+                  setSearchTerm("");
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Quick Horizontal Subcategory Chips (One-Thumb Swipeable) */}
+        {isAllView && (data.availableSubcategories?.length ?? 0) > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="mt-2.5"
+            contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          >
             <TouchableOpacity
-              onPress={applyFilters}
-              className="bg-[#FF5A1F] rounded-xl px-4 justify-center items-center"
+              onPress={() => setSelectedSubcategoryIds([])}
+              className={`px-3.5 py-1.5 rounded-full border ${
+                selectedSubcategoryIds.length === 0
+                  ? "bg-[#FF9800] border-[#FF9800]"
+                  : "bg-white border-[#E5E7EB]"
+              }`}
               activeOpacity={0.8}
             >
-              <Text className="text-white text-xs font-semibold">Apply</Text>
+              <Text
+                className={`text-xs font-semibold ${
+                  selectedSubcategoryIds.length === 0 ? "text-white" : "text-[#4B5563]"
+                }`}
+              >
+                All ({data.category.productCount || data.products.length})
+              </Text>
             </TouchableOpacity>
-          </View>
-        </View>
 
-        <View className="px-4 mt-2 gap-2">
-          <View className="flex-row gap-2">
-            {isAllView && (data.availableSubcategories?.length ?? 0) > 0 ? (
-              <TouchableOpacity
-                onPress={() => setSubcategoryDropdownOpen((prev) => !prev)}
-                className="flex-1 bg-[#F3F4F6] rounded-xl px-3 py-2.5 flex-row items-center justify-between"
-                activeOpacity={0.8}
-              >
-                <Text className="text-[13px] text-[#111827] font-medium" numberOfLines={1}>
-                  {selectedSubcategoriesLabel}
-                </Text>
-                <Ionicons
-                  name={subcategoryDropdownOpen ? "chevron-up" : "chevron-down"}
-                  size={16}
-                  color="#374151"
-                />
-              </TouchableOpacity>
-            ) : null}
+            {data.availableSubcategories?.map((sub) => {
+              const isSelected = selectedSubcategoryIds.includes(sub.id);
+              return (
+                <TouchableOpacity
+                  key={sub.id}
+                  onPress={() =>
+                    setSelectedSubcategoryIds((current) =>
+                      isSelected ? current.filter((item) => item !== sub.id) : [...current, sub.id]
+                    )
+                  }
+                  className={`px-3.5 py-1.5 rounded-full border ${
+                    isSelected
+                      ? "bg-[#FF9800] border-[#FF9800]"
+                      : "bg-white border-[#E5E7EB]"
+                  }`}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    className={`text-xs font-semibold ${
+                      isSelected ? "text-white" : "text-[#4B5563]"
+                    }`}
+                  >
+                    {sub.title} ({sub.productCount})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
 
-            {(data.availableBrands?.length ?? 0) > 0 ? (
-              <TouchableOpacity
-                onPress={() => setBrandDropdownOpen((prev) => !prev)}
-                className="flex-1 bg-[#F3F4F6] rounded-xl px-3 py-2.5 flex-row items-center justify-between"
-                activeOpacity={0.8}
-              >
-                <Text className="text-[13px] text-[#111827] font-medium" numberOfLines={1}>
-                  Brands: {selectedBrandsLabel}
-                </Text>
-                <Ionicons
-                  name={brandDropdownOpen ? "chevron-up" : "chevron-down"}
-                  size={16}
-                  color="#374151"
-                />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+        {/* Quick Horizontal Sort & Filter Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="mt-2"
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+        >
+          {/* Quick Filter pill */}
+          <TouchableOpacity
+            onPress={() => setShowFilterModal(true)}
+            className={`px-3.5 py-1.5 rounded-full border flex-row items-center gap-1.5 ${
+              activeFilterCount > 0
+                ? "bg-[#FFF3E0] border-[#FF9800]"
+                : "bg-white border-[#E5E7EB]"
+            }`}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="options-outline"
+              size={14}
+              color={activeFilterCount > 0 ? "#FF9800" : "#4B5563"}
+            />
+            <Text
+              className={`text-xs font-semibold ${
+                activeFilterCount > 0 ? "text-[#FF9800]" : "text-[#4B5563]"
+              }`}
+            >
+              Filters {activeFilterCount > 0 ? `(${activeFilterCount})` : ""}
+            </Text>
+          </TouchableOpacity>
 
-          {isAllView && subcategoryDropdownOpen ? (
-            <View className="bg-white border border-[#E5E7EB] rounded-xl mt-1 p-2">
-              <ScrollView
-                nestedScrollEnabled
-                style={{ maxHeight: FILTER_DROPDOWN_MAX_HEIGHT }}
-                showsVerticalScrollIndicator
-              >
-                {data.availableSubcategories?.map((sub) => {
-                  const active = selectedSubcategoryIds.includes(sub.id);
-                  return (
-                    <TouchableOpacity
-                      key={sub.id}
-                      onPress={() =>
-                        setSelectedSubcategoryIds((current) =>
-                          active ? current.filter((item) => item !== sub.id) : [...current, sub.id]
-                        )
-                      }
-                      className="flex-row items-center justify-between px-2 py-2"
-                      activeOpacity={0.8}
-                    >
-                      <Text className={`text-[13px] ${active ? "text-[#111827] font-semibold" : "text-[#4B5563]"}`}>
-                        {sub.title} ({sub.productCount})
-                      </Text>
-                      <Ionicons
-                        name={active ? "checkbox" : "square-outline"}
-                        size={18}
-                        color={active ? "#111827" : "#9CA3AF"}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          {brandDropdownOpen ? (
-            <View className="bg-white border border-[#E5E7EB] rounded-xl mt-1 p-2">
-              <ScrollView
-                nestedScrollEnabled
-                style={{ maxHeight: FILTER_DROPDOWN_MAX_HEIGHT }}
-                showsVerticalScrollIndicator
-              >
-                {data.availableBrands?.map((brand) => {
-                  const active = selectedBrandIds.includes(brand.id);
-                  return (
-                    <TouchableOpacity
-                      key={brand.id}
-                      onPress={() =>
-                        setSelectedBrandIds((current) =>
-                          active ? current.filter((item) => item !== brand.id) : [...current, brand.id]
-                        )
-                      }
-                      className="flex-row items-center justify-between px-2 py-2"
-                      activeOpacity={0.8}
-                    >
-                      <Text className={`text-[13px] ${active ? "text-[#111827] font-semibold" : "text-[#4B5563]"}`}>
-                        {brand.name} ({brand.productCount})
-                      </Text>
-                      <Ionicons
-                        name={active ? "checkbox" : "square-outline"}
-                        size={18}
-                        color={active ? "#111827" : "#9CA3AF"}
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-        </View>
-
-        <View className="px-4 mt-2 flex-row gap-2">
+          {/* Quick Sort pills */}
           {FILTERS.map((item) => {
             const active = filter === item.key;
             return (
               <TouchableOpacity
                 key={item.key}
                 onPress={() => setFilter(active ? null : item.key)}
-                className={`px-3 py-2 rounded-full ${
-                  active ? "bg-[#FF5A1F]" : "bg-[#E5E7EB]"
+                className={`px-3.5 py-1.5 rounded-full border ${
+                  active ? "bg-[#1F2937] border-[#1F2937]" : "bg-white border-[#E5E7EB]"
                 }`}
                 activeOpacity={0.8}
               >
-                <Text className={`text-xs font-medium ${active ? "text-white" : "text-[#4B5563]"}`}>
+                <Text
+                  className={`text-xs font-medium ${
+                    active ? "text-white font-semibold" : "text-[#4B5563]"
+                  }`}
+                >
                   {item.label}
                 </Text>
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
-      <Text className="text-[#6B7280] text-[16px] px-4 pt-4 pb-3">
+      <Text className="text-[#6B7280] text-[15px] px-4 pt-3 pb-2">
         {data.category.productCount > 0 ? data.category.productCount : filteredProducts.length}{" "}
         products found
       </Text>
@@ -545,24 +603,39 @@ export default function SubCategoryProductsScreen() {
           <Text className="text-[#9CA3AF] text-[16px] text-center">
             No products match your filters. Try adjusting your search or price range.
           </Text>
+          <TouchableOpacity
+            onPress={handleResetAll}
+            className="mt-4 px-4 py-2 bg-[#FF9800] rounded-xl"
+            activeOpacity={0.8}
+          >
+            <Text className="text-white font-semibold text-sm">Reset Filters</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
-          data={filteredProducts}
+          data={productGridData}
           keyExtractor={(item) => item.id}
           numColumns={2}
           columnWrapperStyle={{ gap: 12 }}
-          renderItem={({ item }) => (
-            <View className="flex-1">
-              <ProductListCard
-                product={item}
-                onPress={() =>
-                  router.push({ pathname: "/product/[id]", params: { id: item.id } })
-                }
-              />
-            </View>
-          )}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+          renderItem={({ item }) => {
+            if ((item as any).isEmptyPlaceholder) {
+              return <View className="flex-1" pointerEvents="none" />;
+            }
+            return (
+              <View className="flex-1">
+                <ProductListCard
+                  product={item}
+                  onPress={() =>
+                    router.push({ pathname: "/product/[id]", params: { id: item.id } })
+                  }
+                />
+              </View>
+            );
+          }}
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: Math.max(insets.bottom, 12) + 88,
+          }}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={
             hasMore || (data.products.length ?? 0) > CATEGORY_PRODUCTS_PAGE_SIZE ? (
@@ -595,6 +668,312 @@ export default function SubCategoryProductsScreen() {
           }
         />
       )}
+
+      {/* Floating One-Thumb Action Bar */}
+      <View
+        pointerEvents="box-none"
+        className="absolute left-0 right-0 items-center justify-center z-30"
+        style={{ bottom: Math.max(insets.bottom, 12) + 8 }}
+      >
+        <View
+          className="flex-row items-center bg-[#1F2937] rounded-full px-5 py-3 shadow-2xl border border-gray-700"
+          style={{
+            elevation: 10,
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.25,
+            shadowRadius: 8,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => setShowFilterModal(true)}
+            className="flex-row items-center active:opacity-75"
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="options-outline" size={17} color="#FF9800" />
+            <Text className="text-white font-bold text-sm ml-1.5">Filters</Text>
+            {activeFilterCount > 0 ? (
+              <View className="ml-1.5 bg-[#FF9800] rounded-full w-5 h-5 items-center justify-center">
+                <Text className="text-white text-[10px] font-bold">{activeFilterCount}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          <View className="w-[1px] h-4 bg-gray-600 mx-4" />
+
+          <TouchableOpacity
+            onPress={() => setShowSortModal(true)}
+            className="flex-row items-center active:opacity-75"
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="swap-vertical" size={17} color="#FF9800" />
+            <Text className="text-white font-bold text-sm ml-1.5">
+              {filter ? (FILTERS.find((f) => f.key === filter)?.label.replace("Price: ", "") ?? "Sort") : "Sort"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Mobile One-Thumb Bottom Sheet Filter Modal */}
+      <Modal
+        visible={showFilterModal}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View className="flex-1 justify-end bg-black/50">
+          <TouchableOpacity
+            className="flex-1"
+            activeOpacity={1}
+            onPress={() => setShowFilterModal(false)}
+          />
+          <View
+            className="bg-white rounded-t-3xl border-t border-[#E5E7EB] overflow-hidden"
+            style={{ maxHeight: "85%", paddingBottom: Math.max(insets.bottom, 16) }}
+          >
+            {/* Header Handle & Title */}
+            <View className="items-center pt-3 pb-1">
+              <View className="w-12 h-1.5 bg-[#D1D5DB] rounded-full" />
+            </View>
+            <View className="flex-row items-center justify-between px-5 py-3 border-b border-[#F0F0F0]">
+              <View className="flex-row items-center">
+                <Ionicons name="options" size={20} color="#FF9800" />
+                <Text className="text-[18px] font-bold text-black ml-2">Filters</Text>
+                {activeFilterCount > 0 ? (
+                  <View className="ml-2 bg-[#FF9800] rounded-full px-2 py-0.5">
+                    <Text className="text-white text-xs font-bold">{activeFilterCount}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowFilterModal(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] items-center justify-center"
+              >
+                <Ionicons name="close" size={18} color="#4B5563" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView className="px-5 py-3" showsVerticalScrollIndicator={false}>
+              {/* Price Range */}
+              <View className="mb-5">
+                <Text className="text-[15px] font-bold text-black mb-2.5">Price Range</Text>
+                <View className="flex-row flex-wrap gap-2 mb-3">
+                  {PRICE_PRESETS.map((preset) => {
+                    const isSelected = minPriceInput === preset.min && maxPriceInput === preset.max;
+                    return (
+                      <TouchableOpacity
+                        key={preset.label}
+                        onPress={() => {
+                          setMinPriceInput(preset.min);
+                          setMaxPriceInput(preset.max);
+                        }}
+                        className={`px-3.5 py-2 rounded-xl border ${
+                          isSelected
+                            ? "bg-[#FF9800] border-[#FF9800]"
+                            : "bg-[#F9FAFB] border-[#E5E7EB]"
+                        }`}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            isSelected ? "text-white" : "text-[#4B5563]"
+                          }`}
+                        >
+                          {preset.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View className="flex-row items-center gap-2">
+                  <TextInput
+                    value={minPriceInput}
+                    onChangeText={setMinPriceInput}
+                    placeholder="Min €"
+                    placeholderTextColor="#9CA3AF"
+                    keyboardType="numeric"
+                    className="flex-1 bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-black"
+                  />
+                  <Text className="text-[#9CA3AF] font-bold">-</Text>
+                  <TextInput
+                    value={maxPriceInput}
+                    onChangeText={setMaxPriceInput}
+                    placeholder="Max €"
+                    placeholderTextColor="#9CA3AF"
+                    keyboardType="numeric"
+                    className="flex-1 bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-black"
+                  />
+                </View>
+              </View>
+
+              {/* Subcategories (if available) */}
+              {isAllView && (data.availableSubcategories?.length ?? 0) > 0 ? (
+                <View className="mb-5">
+                  <Text className="text-[15px] font-bold text-black mb-2.5">Subcategories</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {data.availableSubcategories?.map((sub) => {
+                      const active = selectedSubcategoryIds.includes(sub.id);
+                      return (
+                        <TouchableOpacity
+                          key={sub.id}
+                          onPress={() =>
+                            setSelectedSubcategoryIds((current) =>
+                              active ? current.filter((item) => item !== sub.id) : [...current, sub.id]
+                            )
+                          }
+                          className={`px-3.5 py-2.5 rounded-xl border flex-row items-center gap-1.5 ${
+                            active
+                              ? "bg-[#FFF3E0] border-[#FF9800]"
+                              : "bg-[#F9FAFB] border-[#E5E7EB]"
+                          }`}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name={active ? "checkbox" : "square-outline"}
+                            size={16}
+                            color={active ? "#FF9800" : "#9CA3AF"}
+                          />
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? "text-[#FF9800]" : "text-[#374151]"
+                            }`}
+                          >
+                            {sub.title} ({sub.productCount})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Brands (if available) */}
+              {(data.availableBrands?.length ?? 0) > 0 ? (
+                <View className="mb-5">
+                  <Text className="text-[15px] font-bold text-black mb-2.5">Brands</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {data.availableBrands?.map((brand) => {
+                      const active = selectedBrandIds.includes(brand.id);
+                      return (
+                        <TouchableOpacity
+                          key={brand.id}
+                          onPress={() =>
+                            setSelectedBrandIds((current) =>
+                              active ? current.filter((item) => item !== brand.id) : [...current, brand.id]
+                            )
+                          }
+                          className={`px-3.5 py-2.5 rounded-xl border flex-row items-center gap-1.5 ${
+                            active
+                              ? "bg-[#FFF3E0] border-[#FF9800]"
+                              : "bg-[#F9FAFB] border-[#E5E7EB]"
+                          }`}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name={active ? "checkbox" : "square-outline"}
+                            size={16}
+                            color={active ? "#FF9800" : "#9CA3AF"}
+                          />
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? "text-[#FF9800]" : "text-[#374151]"
+                            }`}
+                          >
+                            {brand.name} ({brand.productCount})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+            </ScrollView>
+
+            {/* Sticky Bottom Actions */}
+            <View className="flex-row gap-3 px-5 pt-3 border-t border-[#F0F0F0]">
+              <TouchableOpacity
+                onPress={handleResetAll}
+                className="flex-1 py-3.5 rounded-2xl border border-[#D1D5DB] items-center justify-center bg-white"
+                activeOpacity={0.8}
+              >
+                <Text className="text-[#374151] font-semibold text-sm">Reset All</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleApplyFilterModal}
+                className="flex-1 py-3.5 rounded-2xl bg-[#FF9800] items-center justify-center shadow-sm"
+                activeOpacity={0.85}
+              >
+                <Text className="text-white font-bold text-sm">Apply Filters</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Mobile One-Thumb Bottom Sheet Sort Modal */}
+      <Modal
+        visible={showSortModal}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowSortModal(false)}
+      >
+        <View className="flex-1 justify-end bg-black/50">
+          <TouchableOpacity
+            className="flex-1"
+            activeOpacity={1}
+            onPress={() => setShowSortModal(false)}
+          />
+          <View
+            className="bg-white rounded-t-3xl border-t border-[#E5E7EB] px-5 pt-3 pb-6"
+            style={{ paddingBottom: Math.max(insets.bottom, 20) }}
+          >
+            <View className="items-center pb-2">
+              <View className="w-12 h-1.5 bg-[#D1D5DB] rounded-full" />
+            </View>
+            <View className="flex-row items-center justify-between py-2 border-b border-[#F0F0F0] mb-2">
+              <Text className="text-[18px] font-bold text-black">Sort Products</Text>
+              <TouchableOpacity
+                onPress={() => setShowSortModal(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] items-center justify-center"
+              >
+                <Ionicons name="close" size={18} color="#4B5563" />
+              </TouchableOpacity>
+            </View>
+
+            {FILTERS.map((item) => {
+              const active = filter === item.key;
+              return (
+                <TouchableOpacity
+                  key={item.key}
+                  onPress={() => {
+                    setFilter(active ? null : item.key);
+                    setShowSortModal(false);
+                  }}
+                  className="flex-row items-center justify-between py-3.5 border-b border-gray-100"
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    className={`text-[15px] ${
+                      active ? "text-[#FF9800] font-bold" : "text-[#374151] font-medium"
+                    }`}
+                  >
+                    {item.label}
+                  </Text>
+                  <Ionicons
+                    name={active ? "radio-button-on" : "radio-button-off"}
+                    size={20}
+                    color={active ? "#FF9800" : "#9CA3AF"}
+                  />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

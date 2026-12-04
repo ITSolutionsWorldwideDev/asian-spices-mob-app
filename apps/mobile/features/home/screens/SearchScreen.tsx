@@ -1,13 +1,19 @@
 import ProductListCard from "@/features/categories/components/ProductListCard";
 import type { RecipeListItem } from "@/features/recipes/services/recipeService";
 import { searchCatalog } from "@/features/home/services/searchService";
+import {
+  enrichProductsWithRatings,
+  getProductRatingStats,
+} from "@/features/categories/services/categoryService";
 import type { CategoryProduct } from "@/features/categories/types/category";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useIsFocused } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
+    DeviceEventEmitter,
     Keyboard,
     ScrollView,
     Text,
@@ -42,10 +48,14 @@ function RecipeResultCard({ recipe }: { recipe: RecipeListItem }) {
 
 export default function SearchScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const inputRef = useRef<TextInput>(null);
+  const wasBlurredRef = useRef(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<CategoryProduct[]>([]);
+  const productsRef = useRef<CategoryProduct[]>(products);
+  productsRef.current = products;
   const [recipes, setRecipes] = useState<RecipeListItem[]>([]);
   const [searched, setSearched] = useState(false);
 
@@ -55,6 +65,52 @@ export default function SearchScreen() {
     }, 100);
 
     return () => clearTimeout(timer);
+  }, []);
+
+  // When returning from blur (e.g. back from ProductDetail), re-enrich current search products
+  useEffect(() => {
+    if (!isFocused) {
+      wasBlurredRef.current = true;
+      return;
+    }
+
+    if (wasBlurredRef.current) {
+      wasBlurredRef.current = false;
+      if (productsRef.current.length > 0) {
+        enrichProductsWithRatings(productsRef.current, true)
+          .then((enriched) => {
+            setProducts(enriched);
+          })
+          .catch(() => {});
+      }
+    }
+  }, [isFocused]);
+
+  // Live listener for review updates submitted anywhere in the app
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      "product_review_updated",
+      async ({ productId }: { productId: string }) => {
+        if (!productId) return;
+        try {
+          const stats = await getProductRatingStats(productId, true);
+          setProducts((current) =>
+            current.map((p) =>
+              p.id === productId
+                ? {
+                    ...p,
+                    rating: stats.reviewCount > 0 ? stats.rating : 0,
+                    reviewCount: stats.reviewCount,
+                  }
+                : p,
+            ),
+          );
+        } catch {
+          // Keep existing stats on fetch error
+        }
+      },
+    );
+    return () => sub.remove();
   }, []);
 
   useEffect(() => {

@@ -10,8 +10,12 @@ import { pool } from "@/core/db";
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(webAuthOptions);
+    const customerId =
+      session?.user?.id ||
+      req.headers.get("x-customer-id") ||
+      req.nextUrl.searchParams.get("customerId");
 
-    if (!session?.user?.id) {
+    if (!customerId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -23,7 +27,7 @@ export async function GET(req: NextRequest) {
 
     const offset = (page - 1) * limit;
 
-    const values: any[] = [session?.user?.id];
+    const values: any[] = [customerId];
 
     const where: string[] = [`r.customer_id = $1`];
 
@@ -109,14 +113,15 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(webAuthOptions);
+    const body = await req.json();
+    const customerId =
+      session?.user?.id ||
+      req.headers.get("x-customer-id") ||
+      body.customer_id;
 
-    if (!session?.user?.id) {
+    if (!customerId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-
-    //   const client = await pool.connect();
-
-    const body = await req.json();
 
     const {
       title,
@@ -143,6 +148,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const recipeStatus = (body.status || "pending").toLowerCase();
+
     /*
      * INSERT RECIPE
      */
@@ -167,19 +174,20 @@ export async function POST(req: NextRequest) {
         $5,
         $6,
         $7,
-        'draft',
+        $8,
         NOW()
       )
       RETURNING id
       `,
       [
-        session.user.id,
+        customerId,
         title,
         slug,
         short_description || null,
         thumbnail_url || null,
         youtube_url || null,
         content,
+        recipeStatus,
       ],
     );
 

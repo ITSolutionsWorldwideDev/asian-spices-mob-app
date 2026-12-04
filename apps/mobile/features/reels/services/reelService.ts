@@ -1,5 +1,6 @@
 import reelsJson from "@/features/reels/data/reels.json";
-import { refreshNextAuthSession } from "@/features/auth/services/authService";
+import { getStoredAuthUser, refreshNextAuthSession } from "@/features/auth/services/authService";
+import { saveUserSubmittedRecipe } from "@/features/recipes/services/userRecipeService";
 import { ApiRequestError, apiRequest } from "@/shared/services/api/httpClient";
 import {
   extractYouTubeVideoId,
@@ -177,10 +178,17 @@ type RecipeTagsResponse = {
 };
 
 export async function uploadReel(input: UploadReelInput): Promise<ReelItem> {
+  const authUser = await getStoredAuthUser();
+  const headers: Record<string, string> = {};
+  if (authUser?.id) {
+    headers["x-customer-id"] = authUser.id;
+  }
+
   const response = await apiRequestWithSessionRetry<CreateRecipeResponse>(
     "/api/account/recipes",
     {
       method: "POST",
+      headers,
       body: {
         title: input.title,
         slug: input.slug,
@@ -189,6 +197,8 @@ export async function uploadReel(input: UploadReelInput): Promise<ReelItem> {
         youtube_url: input.youtubeUrl,
         content: input.content,
         tag_ids: input.tagIds,
+        customer_id: authUser?.id,
+        status: "pending",
       },
     },
   );
@@ -197,13 +207,15 @@ export async function uploadReel(input: UploadReelInput): Promise<ReelItem> {
     throw new Error(response.error || "Failed to create recipe.");
   }
 
+  const thumb = input.thumbnailUrl || getYouTubeThumbnail(input.youtubeUrl);
+
   const newReel: ReelItem = {
     id: String(response.id),
     username: "@You",
     userAvatar: "https://i.pravatar.cc/100?img=68",
     videoUri: input.youtubeUrl,
     sourceUrl: input.youtubeUrl,
-    thumbnailUri: input.thumbnailUrl || getYouTubeThumbnail(input.youtubeUrl),
+    thumbnailUri: thumb,
     title: input.title,
     description: input.shortDescription || input.title,
     category: "Recipes",
@@ -217,6 +229,18 @@ export async function uploadReel(input: UploadReelInput): Promise<ReelItem> {
 
   const userReels = await getUserReels();
   await saveUserReels([newReel, ...userReels]);
+
+  await saveUserSubmittedRecipe({
+    id: String(response.id),
+    title: input.title,
+    slug: input.slug,
+    shortDescription: input.shortDescription,
+    thumbnailUrl: thumb,
+    youtubeUrl: input.youtubeUrl,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  });
+
   return newReel;
 }
 

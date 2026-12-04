@@ -143,12 +143,28 @@ export default function DrawerMenu() {
           className="w-[88%] max-w-[360px] bg-white h-full"
           style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
         >
-          <View className="flex-row items-center justify-between px-5 py-4">
-            <Text className="text-[22px] font-bold text-[#1B0D07]">Asian Spices</Text>
+          <View className="flex-row items-center justify-between px-5 py-3.5 border-b border-[#F0F0F0]">
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                closeDrawer();
+                router.push("/(tabs)");
+              }}
+              className="flex-row items-center"
+              accessibilityLabel="Asian Spices Home"
+            >
+              <Image
+                source={require("../../assets/images/asian-spices-web-logo.png")}
+                style={{ width: 100, height: 34 }}
+                contentFit="contain"
+                accessibilityLabel="Asian Spices logo"
+              />
+            </TouchableOpacity>
             <TouchableOpacity
               onPress={closeDrawer}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              className="w-9 h-9 rounded-full border border-[#E5E7EB] justify-center items-center"
+              className="w-9 h-9 rounded-full border border-[#E5E7EB] justify-center items-center bg-[#F9FAFB]"
+              accessibilityLabel="Close menu"
             >
               <Ionicons name="close" size={20} color="#6B7280" />
             </TouchableOpacity>
@@ -223,6 +239,18 @@ export default function DrawerMenu() {
                 </Text>
               </TouchableOpacity>
               <MenuDivider />
+            </View>
+
+            <View className="items-center py-6 mt-2 border-t border-[#F0F0F0]">
+              <Image
+                source={require("../../assets/images/asian-spices-web-logo.png")}
+                style={{ width: 96, height: 32, opacity: 0.85 }}
+                contentFit="contain"
+                accessibilityLabel="Asian Spices logo"
+              />
+              <Text className="text-[12px] text-[#9CA3AF] mt-1.5 font-medium">
+                Asian Spices • Authentic Flavours
+              </Text>
             </View>
           </ScrollView>
         </View>

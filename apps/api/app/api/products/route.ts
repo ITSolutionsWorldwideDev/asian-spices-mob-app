@@ -3,6 +3,8 @@
 import { getProductById, getProducts, getProductsCount } from "@/lib/dbactions/products";
 import { NextRequest, NextResponse } from "next/server";
 
+export const dynamic = "force-dynamic";
+
 const cleanArray = (arr: string[] = []) =>
   arr.filter((v) => v && v !== "" && v !== "null" && v !== "undefined");
 

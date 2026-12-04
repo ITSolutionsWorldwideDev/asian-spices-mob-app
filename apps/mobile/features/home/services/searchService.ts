@@ -1,7 +1,12 @@
 import { apiRequest } from "@/shared/services/api/httpClient";
 import { setProductMetaFromApiRow } from "@/shared/services/api/productMetaCache";
 import { getYouTubeThumbnail } from "@/shared/services/api/recipeVideo";
-import { cacheDbProducts, getProductRatingStats, mapApiProductToCategory } from "@/features/categories/services/categoryService";
+import {
+  cacheDbProducts,
+  enrichProductsWithRatings,
+  getProductRatingStats,
+  mapApiProductToCategory,
+} from "@/features/categories/services/categoryService";
 import { ensureTaxRulesLoaded } from "@/shared/services/tax/taxService";
 import type { RecipeListItem } from "@/features/recipes/services/recipeService";
 import type { CategoryProduct } from "@/features/categories/types/category";
@@ -19,6 +24,9 @@ type BackendProduct = {
   base_price?: number | string | null;
   sale_price?: number | string | null;
   min_offered_price?: number | string | null;
+  rating?: number | string | null;
+  review_count?: number | string | null;
+  reviewCount?: number | string | null;
 };
 
 type BackendProductsResponse = {
@@ -96,12 +104,16 @@ async function searchProducts(query: string): Promise<CategoryProduct[]> {
       `/api/products?category=all&search=${encodeURIComponent(trimmed)}&limit=40&sort=relevance`,
     );
 
-    return (response.data ?? []).map((raw, index) => {
+    const mapped = (response.data ?? []).map((raw, index) => {
       if (raw.id && raw.category_id) {
         setProductMetaFromApiRow(String(raw.id), raw);
       }
       return mapApiProductToCategory(raw, raw.subcategory_id ?? "search", index);
     });
+
+    const enriched = await enrichProductsWithRatings(mapped);
+    cacheDbProducts(enriched);
+    return enriched;
   } catch (error) {
     console.error("Product search failed:", error);
     return [];

@@ -2,11 +2,13 @@ import AuthTextField from "@/features/auth/components/AuthTextField";
 // import SocialButton from "@/features/auth/components/SocialButton";
 import { signup } from "@/features/auth/services/authService";
 // import { AntDesign, FontAwesome } from "@expo/vector-icons";
+import { PRIVACY_POLICY_URL, TERMS_URL } from "@/shared/constants/legalUrls";
 import { showAlert } from "@/shared/utils/alert";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   Text,
@@ -106,6 +108,12 @@ export default function SignUpScreen() {
     }
   };
 
+  const handleOpenPolicy = () => {
+    void Linking.openURL(TERMS_URL).catch(() => {
+      void Linking.openURL(PRIVACY_POLICY_URL).catch(() => {});
+    });
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-white">
       <KeyboardAvoidingView
@@ -118,8 +126,12 @@ export default function SignUpScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text className="text-[32px] font-bold text-black mt-10 mb-10 leading-tight">
-            Create an{"\n"}account
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            className="text-[28px] sm:text-[32px] font-bold text-black mt-10 mb-8 leading-tight"
+          >
+            Create an Account
           </Text>
 
           <View className="gap-4">
@@ -211,9 +223,15 @@ export default function SignUpScreen() {
             </View>
           ) : null}
 
-          <Text className="text-[#9CA3AF] text-sm mt-5 leading-5">
-            By clicking the <Text className="text-[#FF9800] font-medium">Register</Text> button,
-            you agree to the public offer
+          <Text className="text-[#4B5563] text-sm mt-5 leading-5">
+            By clicking the Create Account button, you agree to the{" "}
+            <Text
+              onPress={handleOpenPolicy}
+              accessibilityRole="link"
+              className="text-[#FF9800] font-medium underline"
+            >
+              Public Offer
+            </Text>
           </Text>
 
           <TouchableOpacity

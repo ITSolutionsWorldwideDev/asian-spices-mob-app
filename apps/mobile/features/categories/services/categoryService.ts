@@ -1,8 +1,10 @@
 import categoriesJson from "@/features/categories/data/categories.json";
+import { getCategoryMetadata } from "@/features/categories/services/categoryImages";
 import { apiRequest } from "@/shared/services/api/httpClient";
 import { setProductMetaFromApiRow } from "@/shared/services/api/productMetaCache";
 import { resolveProductPricing } from "@/features/products/services/productPricing";
 import { ensureTaxRulesLoaded } from "@/shared/services/tax/taxService";
+import { DeviceEventEmitter } from "react-native";
 import type {
     CategoriesPageData,
     CategoryDetailData,
@@ -54,6 +56,9 @@ type BackendProduct = {
   discount_type?: string | null;
   discount_value?: number | string | null;
   unit?: string | null;
+  rating?: number | string | null;
+  review_count?: number | string | null;
+  reviewCount?: number | string | null;
 };
 
 type BackendProductsResponse = {
@@ -174,10 +179,12 @@ async function resolveBackendCategory(categoryId: string, title: string) {
   return null;
 }
 
-async function fetchProductRatingStats(productId: string) {
-  const cached = productRatingCache.get(productId);
-  if (cached) {
-    return cached;
+async function fetchProductRatingStats(productId: string, forceRefresh = false) {
+  if (!forceRefresh) {
+    const cached = productRatingCache.get(productId);
+    if (cached) {
+      return cached;
+    }
   }
 
   try {
@@ -192,6 +199,8 @@ async function fetchProductRatingStats(productId: string) {
     };
     if (stats.reviewCount > 0) {
       productRatingCache.set(productId, stats);
+    } else {
+      productRatingCache.delete(productId);
     }
     return stats;
   } catch {
@@ -199,8 +208,8 @@ async function fetchProductRatingStats(productId: string) {
   }
 }
 
-export async function getProductRatingStats(productId: string) {
-  return fetchProductRatingStats(productId);
+export async function getProductRatingStats(productId: string, forceRefresh = false) {
+  return fetchProductRatingStats(productId, forceRefresh);
 }
 
 export function clearProductRatingCache(productId?: string) {
@@ -211,16 +220,21 @@ export function clearProductRatingCache(productId?: string) {
   productRatingCache.clear();
 }
 
+export function notifyProductReviewUpdated(productId: string) {
+  clearProductRatingCache(productId);
+  DeviceEventEmitter.emit("product_review_updated", { productId });
+}
+
 export async function enrichProductsWithRatings<
   T extends { id: string; rating: number; reviewCount: number },
->(products: T[]): Promise<T[]> {
+>(products: T[], forceRefresh = false): Promise<T[]> {
   const CHUNK_SIZE = 10;
   const enriched = [...products];
 
   for (let start = 0; start < enriched.length; start += CHUNK_SIZE) {
     const chunk = enriched.slice(start, start + CHUNK_SIZE);
     const statsList = await Promise.all(
-      chunk.map((product) => fetchProductRatingStats(product.id)),
+      chunk.map((product) => fetchProductRatingStats(product.id, forceRefresh)),
     );
 
     chunk.forEach((product, index) => {
@@ -246,6 +260,14 @@ export function mapApiProductToCategory(
 
 function toCategoryProduct(raw: BackendProduct, subcategoryId: string, index: number): CategoryProduct {
   const pricing = resolveProductPricing(raw);
+  const rawRating = Number(raw.rating ?? 0);
+  const rawReviewCount = Number(raw.review_count ?? raw.reviewCount ?? 0);
+  const validReviewCount = Number.isFinite(rawReviewCount) && rawReviewCount > 0 ? rawReviewCount : 0;
+  const validRating = validReviewCount > 0 && Number.isFinite(rawRating) ? rawRating : 0;
+
+  if (validReviewCount > 0) {
+    productRatingCache.set(String(raw.id), { rating: validRating, reviewCount: validReviewCount });
+  }
 
   return {
     id: String(raw.id),
@@ -258,8 +280,8 @@ function toCategoryProduct(raw: BackendProduct, subcategoryId: string, index: nu
     healthBenefits: raw.health_benefits?.trim() || undefined,
     origin: raw.country_of_origin?.trim() || undefined,
     category: raw.category_name?.trim() || undefined,
-    rating: 0,
-    reviewCount: 0,
+    rating: validRating,
+    reviewCount: validReviewCount,
     price: pricing.price,
     originalPrice: pricing.originalPrice,
     discountPercent: pricing.discountPercent,
@@ -330,28 +352,11 @@ export async function fetchDbProductById(productId: string): Promise<CategoryPro
 }
 
 function pickCategoryEmoji(slug: string, name: string) {
-  const text = `${slug} ${name}`.toLowerCase();
-  if (text.includes("spice") || text.includes("season")) return "🌶️";
-  if (text.includes("food") || text.includes("beverage")) return "🍜";
-  if (text.includes("kitchen") || text.includes("appliance") || text.includes("cook")) {
-    return "🔪";
-  }
-  if (text.includes("herb") || text.includes("health")) return "🌿";
-  return "📦";
+  return getCategoryMetadata(slug, name).emoji;
 }
 
 function pickCategoryDescription(slug: string, name: string) {
-  const text = `${slug} ${name}`.toLowerCase();
-  if (text.includes("spice") || text.includes("season")) {
-    return "Whole spices, blends and seasoning mixes";
-  }
-  if (text.includes("food") || text.includes("beverage")) {
-    return "Snacks, sauces, drinks and pantry staples";
-  }
-  if (text.includes("kitchen") || text.includes("appliance") || text.includes("cook")) {
-    return "Grinders, cookware and prep tools";
-  }
-  return `Browse ${name}`;
+  return getCategoryMetadata(slug, name).description;
 }
 
 /** Replace with PostgreSQL/API fetch when backend is ready. */

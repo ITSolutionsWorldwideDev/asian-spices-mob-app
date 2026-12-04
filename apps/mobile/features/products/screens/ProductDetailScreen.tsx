@@ -4,7 +4,7 @@ import { useCart } from "@/features/cart/contexts/CartContext";
 import { useCurrency } from "@/shared/providers/CurrencyProvider";
 import { toWishlistItem, useWishlist } from "@/features/wishlist/contexts/WishlistContext";
 import { getStoredAuthUser } from "@/features/auth/services/authService";
-import { clearProductRatingCache } from "@/features/categories/services/categoryService";
+import { clearProductRatingCache, notifyProductReviewUpdated } from "@/features/categories/services/categoryService";
 import { getProductById } from "@/features/products/services/productService";
 import { submitProductReview } from "@/features/products/services/reviewService";
 import { fetchProductSeller } from "@/features/products/services/sellerService";
@@ -232,7 +232,7 @@ export default function ProductDetailScreen() {
         comment,
       });
       setReviewComment("");
-      clearProductRatingCache(product.id);
+      notifyProductReviewUpdated(product.id);
       await loadProduct(product.id);
       setOpenSections((prev) => ({
         ...prev,
@@ -304,7 +304,7 @@ export default function ProductDetailScreen() {
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 120 }}
         showsVerticalScrollIndicator={false}
       >
         <View className="relative mx-4 mt-4 rounded-2xl overflow-hidden bg-white border border-[#EAEAEA] p-3 items-center justify-center">
@@ -413,6 +413,27 @@ export default function ProductDetailScreen() {
             </TouchableOpacity>
           </View>
 
+          {/* In-page action buttons near quantity */}
+          <View className="flex-row gap-3 mt-4">
+            <TouchableOpacity
+              onPress={handleAddToCart}
+              className="flex-1 bg-[#FF9800] rounded-xl py-3.5 flex-row justify-center items-center active:scale-[0.99]"
+              activeOpacity={0.85}
+            >
+              <Ionicons name="cart-outline" size={20} color="#FFFFFF" />
+              <Text className="text-white text-base font-semibold ml-2">
+                Add to Cart
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleBuyNow}
+              className="flex-1 bg-[#1F2937] rounded-xl py-3.5 justify-center items-center active:scale-[0.99]"
+              activeOpacity={0.85}
+            >
+              <Text className="text-white text-base font-semibold">Buy Now</Text>
+            </TouchableOpacity>
+          </View>
+
           <AccordionSection
             title="Description"
             icon="document-text-outline"
@@ -512,27 +533,80 @@ export default function ProductDetailScreen() {
         </View>
       </ScrollView>
 
+      {/* Sticky Bottom Add to Cart Bar */}
       <View
-        className="bg-white border-t border-[#EAEAEA] px-4 pt-3 flex-row gap-3"
-        style={{ paddingBottom: insets.bottom + 12 }}
+        className="bg-white border-t border-[#E5E7EB] px-4 pt-2.5"
+        style={{
+          paddingBottom: Math.max(insets.bottom, 12),
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: 0.1,
+          shadowRadius: 10,
+          elevation: 12,
+        }}
       >
-        <TouchableOpacity
-          onPress={handleAddToCart}
-          className="flex-1 bg-[#FF9800] rounded-xl py-3.5 flex-row justify-center items-center"
-          activeOpacity={0.85}
-        >
-          <Ionicons name="cart-outline" size={20} color="#FFFFFF" />
-          <Text className="text-white text-base font-semibold ml-2">
-            Add to Cart
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={handleBuyNow}
-          className="flex-1 bg-[#1F2937] rounded-xl py-3.5 justify-center items-center"
-          activeOpacity={0.85}
-        >
-          <Text className="text-white text-base font-semibold">Buy Now</Text>
-        </TouchableOpacity>
+        <View className="flex-row items-center justify-between mb-2">
+          {/* Price & Subtotal */}
+          <View>
+            <Text className="text-[#9CA3AF] text-[11px] font-medium uppercase tracking-wider">
+              Total Price
+            </Text>
+            <View className="flex-row items-baseline gap-1.5">
+              <Text className="text-[#FF9800] text-[20px] font-bold">
+                {formatPrice(product.price * quantity)}
+              </Text>
+              {quantity > 1 ? (
+                <Text className="text-[#9CA3AF] text-xs font-normal">
+                  ({formatPrice(product.price)} each)
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Quantity Stepper in Sticky Bar */}
+          <View className="flex-row items-center bg-[#F3F4F6] rounded-full px-2 py-1 border border-[#E5E7EB]">
+            <TouchableOpacity
+              onPress={() => setQuantity((value) => Math.max(1, value - 1))}
+              className="w-7 h-7 rounded-full bg-white items-center justify-center shadow-xs"
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="remove" size={16} color="#374151" />
+            </TouchableOpacity>
+            <Text className="mx-3 text-[14px] font-bold text-black min-w-[16px] text-center">
+              {quantity}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setQuantity((value) => value + 1)}
+              className="w-7 h-7 rounded-full bg-white items-center justify-center shadow-xs"
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="add" size={16} color="#374151" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Action Buttons */}
+        <View className="flex-row gap-2.5">
+          <TouchableOpacity
+            onPress={handleAddToCart}
+            className="flex-1 bg-[#FF9800] rounded-xl py-3 flex-row justify-center items-center active:scale-[0.99]"
+            activeOpacity={0.85}
+          >
+            <Ionicons name="cart-outline" size={19} color="#FFFFFF" />
+            <Text className="text-white text-[15px] font-bold ml-1.5">
+              Add to Cart
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleBuyNow}
+            className="flex-1 bg-[#1F2937] rounded-xl py-3 justify-center items-center active:scale-[0.99]"
+            activeOpacity={0.85}
+          >
+            <Text className="text-white text-[15px] font-bold">Buy Now</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <SuccessPopup
