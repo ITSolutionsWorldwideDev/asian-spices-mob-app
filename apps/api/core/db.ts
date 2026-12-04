@@ -27,11 +27,24 @@ function createPool() {
   });
 }
 
-export const pool = globalForDb.pgPool ?? createPool();
+function getPool(): Pool {
+  if (!globalForDb.pgPool) {
+    globalForDb.pgPool = createPool();
+  }
+  return globalForDb.pgPool;
+}
 
-// if (process.env.NODE_ENV !== "production") {
-  globalForDb.pgPool = pool;
-// }
+// Lazy proxy prevents build-time crashes when DATABASE_URL is absent during `next build` page collection.
+export const pool: Pool = new Proxy({} as Pool, {
+  get(_target, prop, receiver) {
+    const instance = getPool();
+    const value = Reflect.get(instance, prop, receiver);
+    return typeof value === "function" ? value.bind(instance) : value;
+  },
+  set(_target, prop, value, receiver) {
+    return Reflect.set(getPool(), prop, value, receiver);
+  },
+});
 
 export async function runQuery<T extends QueryResultRow = QueryResultRow>(
   text: string,
