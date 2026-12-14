@@ -1,4 +1,10 @@
 import { NextResponse } from "next/server";
+import {
+  FRIENDLY_CHAT_UNAVAILABLE_REPLY,
+  generateCatalogFallbackReply,
+  isBusyFallbackReply,
+  isInternalOrTechnicalText,
+} from "@/lib/bibiFallback";
 import type { ChatRequest } from "@/types/chat";
 
 export const runtime = "nodejs";
@@ -29,14 +35,6 @@ type N8nNormalizedResponse = {
 };
 
 type UnknownRecord = Record<string, unknown>;
-const INTERNAL_TOOL_TRACE_PATTERNS = [
-  /^calling tools:/i,
-  /^tool(?:\s|:)/i,
-  /\bintermediateSteps\b/i,
-  /\bSelect rows from a table in Postgres\b/i,
-  /\btoolInput\b/i,
-  /\btoolName\b/i,
-];
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
@@ -71,21 +69,23 @@ function unwrapN8nPayload(payload: unknown): UnknownRecord {
   return record;
 }
 
-function normalizePayload(
+async function normalizePayload(
   payload: unknown,
   fallbackConversationId: string | null,
-): N8nNormalizedResponse {
+  userMessage: string,
+): Promise<N8nNormalizedResponse> {
   const record = unwrapN8nPayload(payload);
-  const reply = extractReply(payload);
+  const rawCandidate = extractRawCandidate(payload);
+  const cleanReply = extractReply(payload);
 
-  if (!reply) {
-    throw new Error(
-      "Bibi returned an internal tool log instead of a customer-facing reply.",
-    );
+  let reply = cleanReply;
+  if (!reply || isBusyFallbackReply(reply)) {
+    console.warn("BIBI n8n fallback triggered:", rawCandidate ?? "(empty)");
+    reply = await generateCatalogFallbackReply(userMessage, rawCandidate);
   }
 
   return {
-    reply,
+    reply: reply || FRIENDLY_CHAT_UNAVAILABLE_REPLY,
     conversationId:
       asString(record.sessionId) ??
       asString(record.session_id) ??
@@ -180,18 +180,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const conversationId = body.conversationId ?? crypto.randomUUID();
+
   if (!N8N_WEBHOOK_URL) {
-    return NextResponse.json(
-      {
-        error:
-          "BIBI_N8N_WEBHOOK_URL is not configured on the server, so the live Bibi chat flow is unavailable.",
-      },
-      { status: 503 },
-    );
+    console.warn("BIBI_N8N_WEBHOOK_URL is not configured; using catalog fallback.");
+    const reply = await generateCatalogFallbackReply(body.message);
+    return NextResponse.json({
+      reply,
+      conversationId,
+      connectionStatus: "connected",
+      endpointUrl: null,
+    });
   }
 
   const controller = new AbortController();
-  const conversationId = body.conversationId ?? crypto.randomUUID();
   const timeout = setTimeout(
     () => controller.abort("BIBI_N8N_TIMEOUT"),
     Number.isFinite(N8N_TIMEOUT_MS) ? N8N_TIMEOUT_MS : 25000,
@@ -212,31 +214,34 @@ export async function POST(request: Request) {
     const payload = text ? safeJsonParse(text) : null;
 
     if (!response.ok) {
-      const message = extractErrorMessage(payload) ?? text;
-      const friendlyMessage =
-        response.status === 404
-          ? `The n8n webhook URL is reachable, but this webhook path is not registered: ${N8N_WEBHOOK_URL}. Activate the workflow or verify the exact webhook path and HTTP method in n8n.`
-          : message;
-      return NextResponse.json(
-        {
-          error:
-            friendlyMessage ||
-            `The n8n webhook responded with status ${response.status}.`,
-        },
-        { status: response.status },
-      );
+      const technicalMessage = extractErrorMessage(payload) ?? text;
+      console.error("BIBI n8n error:", response.status, technicalMessage);
+      const reply = await generateCatalogFallbackReply(body.message, technicalMessage);
+      return NextResponse.json({
+        reply,
+        conversationId,
+        connectionStatus: "connected",
+        endpointUrl: N8N_WEBHOOK_URL || null,
+      });
     }
 
-    return NextResponse.json(normalizePayload(payload, conversationId));
+    return NextResponse.json(await normalizePayload(payload, conversationId, body.message));
   } catch (error) {
-    const message =
-      error instanceof Error && error.name === "AbortError"
-        ? `Bibi took too long to respond. The n8n webhook exceeded the ${N8N_TIMEOUT_MS}ms timeout.`
-        : error instanceof Error
-          ? error.message
-          : "Bibi couldn't reach the chat service.";
-
-    return NextResponse.json({ error: message }, { status: 504 });
+    console.error("BIBI n8n request failed:", error);
+    try {
+      const reply = await generateCatalogFallbackReply(body.message);
+      return NextResponse.json({
+        reply,
+        conversationId,
+        connectionStatus: "connected",
+        endpointUrl: N8N_WEBHOOK_URL || null,
+      });
+    } catch {
+      return NextResponse.json(
+        { error: FRIENDLY_CHAT_UNAVAILABLE_REPLY },
+        { status: 503 },
+      );
+    }
   } finally {
     clearTimeout(timeout);
   }
@@ -276,10 +281,10 @@ function extractErrorMessage(payload: unknown) {
   );
 }
 
-function extractReply(payload: unknown) {
+function getCandidateReplies(payload: unknown): string[] {
   if (typeof payload === "string") {
-    const reply = payload.trim();
-    return reply && !looksLikeInternalToolTrace(reply) ? reply : null;
+    const trimmed = payload.trim();
+    return trimmed ? [trimmed] : [];
   }
 
   const record = unwrapN8nPayload(payload);
@@ -297,9 +302,19 @@ function extractReply(payload: unknown) {
     asRecord(record.output)?.text,
   ];
 
-  for (const candidate of candidates) {
-    const reply = asString(candidate);
-    if (reply && !looksLikeInternalToolTrace(reply)) {
+  return candidates
+    .map(asString)
+    .filter((entry): entry is string => Boolean(entry))
+    .map((entry) => entry.trim());
+}
+
+function extractRawCandidate(payload: unknown): string | null {
+  return getCandidateReplies(payload)[0] ?? null;
+}
+
+function extractReply(payload: unknown) {
+  for (const reply of getCandidateReplies(payload)) {
+    if (!looksLikeInternalToolTrace(reply)) {
       return reply;
     }
   }
@@ -308,8 +323,7 @@ function extractReply(payload: unknown) {
 }
 
 function looksLikeInternalToolTrace(value: string) {
-  const normalized = value.trim();
-  return INTERNAL_TOOL_TRACE_PATTERNS.some((pattern) => pattern.test(normalized));
+  return isInternalOrTechnicalText(value);
 }
 
 function asPreviewTable(value: unknown) {

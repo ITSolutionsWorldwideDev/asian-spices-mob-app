@@ -36,6 +36,7 @@ export async function GET() {
           sci.quantity,
           sci.price::numeric AS unit_price,
           p.name AS title,
+          p.weight,
           p.category_id,
           p.base_price::numeric AS base_price,
           p.discount_type,

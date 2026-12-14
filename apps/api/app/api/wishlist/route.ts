@@ -19,6 +19,7 @@ export async function GET() {
         SELECT 
             p.id,
             p.name,
+            p.weight,
             p.base_price::numeric AS base_price,
             p.slug,
             c.slug as category_slug,

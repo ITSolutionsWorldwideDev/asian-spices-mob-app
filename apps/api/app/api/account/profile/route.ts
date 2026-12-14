@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { webAuthOptions } from "@/core/auth";
 import { pool } from "@/core/db";
+import { getUserReviewCount } from "@/lib/dbactions/accountReviews";
 import { profileSchema } from "@/lib/validation/account";
 
 export async function GET() {
@@ -16,19 +17,22 @@ export async function GET() {
   const client = await pool.connect();
 
   try {
-    const { rows } = await client.query(
-      `SELECT c.first_name,c.last_name,c.phone, u.id, u.email, u.name,
-          COALESCE(
-              NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), ''),
-              u.name
-          ) AS displayname
-      FROM users as u 
-      LEFT JOIN store_customers c ON c.user_id = u.id
-       WHERE u.id = $1`,
-      [session.user.id],
-    );
+    const [profileRes, reviewCount] = await Promise.all([
+      client.query(
+        `SELECT c.first_name,c.last_name,c.phone, u.id, u.email, u.name,
+            COALESCE(
+                NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), ''),
+                u.name
+            ) AS displayname
+        FROM users as u 
+        LEFT JOIN store_customers c ON c.user_id = u.id
+         WHERE u.id = $1`,
+        [session.user.id],
+      ),
+      getUserReviewCount(session.user.id).catch(() => 0),
+    ]);
 
-    return NextResponse.json({ user: rows[0] });
+    return NextResponse.json({ user: profileRes.rows[0], reviewCount });
   } finally {
     client.release();
   }

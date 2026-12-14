@@ -1,3 +1,6 @@
+import { getServerSession } from "next-auth";
+import { webAuthOptions } from "@/core/auth";
+import { resolveCustomerIdentity } from "@/lib/dbactions/accountReviews";
 import { createRecipeReview, getAllRecipeReviews, getRecipeReviews } from "@/lib/dbactions/recipes";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -34,7 +37,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { recipe_id, name, email, comment, rating } = await req.json();
+    const session = await getServerSession(webAuthOptions);
+    const { recipe_id, name, email, comment, rating, customer_id } = await req.json();
 
     if (
       recipe_id == null ||
@@ -49,7 +53,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const review = await createRecipeReview(recipe_id, name, email, comment, rating);
+    const requesterId =
+      session?.user?.id ||
+      req.headers.get("x-customer-id") ||
+      (typeof customer_id === "string" ? customer_id : null);
+    const identity = await resolveCustomerIdentity(requesterId);
+    const resolvedCustomerId = identity.customerId ?? identity.userId ?? null;
+
+    const review = await createRecipeReview(
+      recipe_id,
+      name,
+      email,
+      comment,
+      rating,
+      resolvedCustomerId,
+    );
 
     return NextResponse.json({ success: true, data: review });
   } catch (error) {

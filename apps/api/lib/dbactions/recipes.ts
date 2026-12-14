@@ -410,26 +410,30 @@ export const createRecipeReview = async (
   email: string,
   comment: string,
   rating: number,
+  customerId?: string | null,
 ) => {
   const query = `
     INSERT INTO store_product_reviews (
       recipe_id,
+      customer_id,
       rating,
       comment,
       guest_name,
       guest_email,
       status
     )
-    VALUES ($1, $2, $3, $4, $5, 'pending')
+    VALUES ($1, $2, $3, $4, $5, $6, 'pending')
     RETURNING *;
   `;
 
+  const normalizedEmail = email.trim().toLowerCase();
   const values = [
     recipeId,
+    customerId ?? null,
     Math.max(1, Math.min(5, Math.round(Number(rating) || 0))),
     comment.trim(),
-    name.trim() || email.trim() || "Anonymous",
-    email.trim(),
+    name.trim() || normalizedEmail || "Anonymous",
+    normalizedEmail,
   ];
 
   const result = await pool.query(query, values);
